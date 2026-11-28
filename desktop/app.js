@@ -55,6 +55,7 @@ function dialog(title, fields, submit, label = "Enregistrer") {
   $("form-error").textContent = "";
   $("submit").textContent = label;
   $("submit").hidden = !submit;
+  $("submit").formNoValidate = false;
   $("form").onsubmit = async (event) => {
     event.preventDefault();
     $("submit").disabled = true;
@@ -87,6 +88,208 @@ function field(label, name, value = "", type = "text", options) {
   wrapper.append(input);
   return wrapper;
 }
+const tagSettings = () =>
+  project?.journalTags ?? {
+    enabled: false,
+    definitions: [],
+    assignments: {},
+  };
+
+function tagsHelp() {
+  const details = node("details", undefined, { class: "tag-help" });
+  details.append(
+    node("summary", "Comment utiliser les tags ?"),
+    node(
+      "p",
+      "Les tags classent les entrées d’un même journal. Dans Structure Export, filtrez par tag pour créer un rapport ciblé.",
+    ),
+    node(
+      "p",
+      "Dans un message Git, écrivez [[Tests]] ou utilisez un alias configuré, par exemple [45][DONE] [[t]]. Le nom et les alias sont reconnus quelle que soit la casse.",
+    ),
+    node(
+      "p",
+      "Les tags inconnus sont ignorés. Deux tags connus différents laissent l’entrée sans tag. Une sélection dans RGitJournal prend le dessus sur le message.",
+    ),
+  );
+  return details;
+}
+
+function enableTags(checked) {
+  const wrapper = node("label", undefined, { class: "export-checkbox" });
+  const input = node("input", undefined, {
+    type: "checkbox",
+    name: "tagsEnabled",
+  });
+  input.checked = checked;
+  wrapper.append(input, node("span", "Activer les tags"));
+  return wrapper;
+}
+
+function newTagId() {
+  return (
+    "tag-" +
+    Array.from(crypto.getRandomValues(new Uint32Array(4)), (number) =>
+      number.toString(16).padStart(8, "0"),
+    ).join("")
+  );
+}
+
+function tagFields(tag) {
+  const name = field("Nom du tag", "", tag.name);
+  const aliases = field(
+    "Alias (virgule ou point-virgule)",
+    "",
+    tag.aliases.join(", "),
+  );
+  const nameInput = name.querySelector("input");
+  nameInput.required = true;
+  return {
+    fields: [name, aliases],
+    read: () => ({
+      id: tag.id,
+      name: nameInput.value.trim(),
+      aliases: aliases
+        .querySelector("input")
+        .value.split(/[,;]+/)
+        .map((s) => s.trim())
+        .filter(Boolean),
+    }),
+  };
+}
+
+function tagEntryKey(entry) {
+  return entry.sha
+    ? `commit:${entry.sha.trim().toLowerCase()}`
+    : entry.id
+      ? `entry:${entry.id}`
+      : "";
+}
+
+function configureAdvanced() {
+  if (!project)
+    throw new Error("Ouvrez un projet pour configurer ses options avancées.");
+  const settings = tagSettings();
+  const enable = enableTags(settings.enabled);
+  const checkbox = enable.querySelector("input");
+  const catalog = node("fieldset", undefined, {
+    class: "export-section tag-catalog",
+  });
+  const rows = node("div");
+  const edits = new Map();
+  const add = node("button", "Ajouter un tag", { type: "button" });
+  function appendTag(tag) {
+    const row = node("div", undefined, { class: "tag-definition" });
+    const editor = tagFields(tag);
+    const remove = node("button", "Supprimer le tag", { type: "button" });
+    remove.onclick = async () => {
+      const name = editor.read().name || tag.name;
+      if (
+        settings.definitions.some((item) => item.id === tag.id) &&
+        !(await confirmAction(
+          `Supprimer « ${name} » ? Ses entrées deviendront sans tag à l’enregistrement.`,
+        ))
+      )
+        return;
+      edits.delete(tag.id);
+      row.remove();
+      add.focus();
+    };
+    row.append(...editor.fields, remove);
+    rows.append(row);
+    edits.set(tag.id, editor.read);
+    return row;
+  }
+  for (const tag of settings.definitions) appendTag(tag);
+  add.onclick = () =>
+    appendTag({ id: newTagId(), name: "", aliases: [] })
+      .querySelector("input")
+      .focus();
+  catalog.append(node("legend", "Tags et alias"), rows, add);
+  function sync() {
+    catalog.hidden = catalog.disabled = !checkbox.checked;
+  }
+  checkbox.onchange = sync;
+  sync();
+  dialog("Options avancées", [enable, tagsHelp(), catalog], async () => {
+    const enabled = checkbox.checked;
+    const definitions = enabled
+      ? [...edits.values()].map((read) => read())
+      : settings.definitions;
+    const nextIds = new Set(definitions.map((tag) => tag.id));
+    const removed = new Set(
+      settings.definitions
+        .filter((tag) => !nextIds.has(tag.id))
+        .map((tag) => tag.id),
+    );
+    const assignments = { ...settings.assignments };
+    for (const [key, id] of Object.entries(assignments)) {
+      if (removed.has(id)) assignments[key] = null;
+    }
+    for (const entry of entries) {
+      const key = tagEntryKey(entry);
+      if (key && removed.has(entry.journalTagId)) assignments[key] = null;
+    }
+    project = await invoke("configure_project", {
+      project: {
+        ...project,
+        journalTags: { enabled, definitions, assignments },
+      },
+    });
+    await refresh();
+  });
+}
+
+function editTag(entry) {
+  const settings = tagSettings();
+  if (!settings.enabled) return null;
+  const wrapper = node("label", "Tag");
+  const select = node("select");
+  const key = tagEntryKey(entry);
+  const assigned = settings.assignments[key];
+  const automatic = entry.sha
+    ? `Selon le message Git${assigned === undefined && entry.journalTagLabel ? ` · ${entry.journalTagLabel}` : ""}`
+    : "Sans tag";
+  select.append(node("option", automatic, { value: "" }));
+  if (entry.sha) select.append(node("option", "Sans tag", { value: "@none" }));
+  for (const { id, name } of settings.definitions)
+    select.append(node("option", name, { value: id }));
+  select.append(node("option", "Créer un tag…", { value: "@new" }));
+  select.value = assigned ?? (assigned === null && entry.sha ? "@none" : "");
+  const original = select.value;
+  wrapper.append(select);
+
+  const editor = tagFields({ id: newTagId(), name: "", aliases: [] });
+  const newFields = node("fieldset", undefined, {
+    class: "export-section tag-catalog",
+  });
+  newFields.append(node("legend", "Nouveau tag"), ...editor.fields);
+  function sync() {
+    newFields.hidden = newFields.disabled = select.value !== "@new";
+  }
+  select.onchange = () => {
+    sync();
+    if (!newFields.hidden) newFields.querySelector("input").focus();
+  };
+  sync();
+  return {
+    fields: [wrapper, newFields],
+    changed: () => select.value !== original,
+    read: () => ({
+      choice: select.value,
+      ...(select.value === "@new" ? { definition: editor.read() } : {}),
+    }),
+  };
+}
+
+function journalColumns() {
+  const { columns } = project;
+  return tagSettings().enabled &&
+    !columns.some((column) => column.source === "journalTagLabel")
+    ? [...columns, { label: "Tags", source: "journalTagLabel" }]
+    : columns;
+}
+
 function confirmAction(message) {
   return new Promise((resolve) => {
     const modal = node("dialog");
@@ -195,12 +398,12 @@ function render() {
   $("journal").replaceChildren();
   journalRows.clear();
   if (!project) return;
+  const columns = journalColumns();
   const table = node("table"),
     head = node("thead"),
     hr = node("tr"),
     body = node("tbody");
-  for (const c of project.columns)
-    hr.append(node("th", c.label, { scope: "col" }));
+  for (const c of columns) hr.append(node("th", c.label, { scope: "col" }));
   hr.append(node("th", "Actions", { class: "row-actions" }));
   head.append(hr);
   table.append(head, body);
@@ -216,7 +419,7 @@ function render() {
           if (e.key === "Enter" && e.target === row) edit(entry);
         };
       }
-      for (const column of project.columns) {
+      for (const column of columns) {
         const cell = node("td");
         if (["date", "duration", "name", "description"].includes(column.source))
           cell.classList.add(`cell-${column.source}`);
@@ -274,7 +477,7 @@ function render() {
       node(
         "td",
         `${new Date(group.day).toLocaleDateString("fr-FR", { weekday: "long", day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" })} — ${Math.floor(group.minutes / 60)}h ${group.minutes % 60}m`,
-        { colspan: String(project.columns.length + 1) },
+        { colspan: String(columns.length + 1) },
       ),
     );
     body.append(row);
@@ -283,7 +486,7 @@ function render() {
     row = node("tr", undefined, { class: "total project-total" });
   row.append(
     node("td", `Total du projet : ${Math.floor(total / 60)}h ${total % 60}m`, {
-      colspan: String(project.columns.length + 1),
+      colspan: String(columns.length + 1),
     }),
   );
   body.append(row);
@@ -416,11 +619,29 @@ function edit(entry = {}) {
     };
     fields.push(remove);
   }
+  const tag = editTag(entry);
+  if (tag) fields.push(...tag.fields);
+  const existing = entry.sha || entry.id;
+  let originalValues;
   dialog(
     entry.sha || entry.id ? "Modifier une entrée" : "Ajouter une entrée",
     fields,
     async (form) => {
       const values = Object.fromEntries(form);
+      const tagEdit = tag?.read();
+      if (
+        tag?.changed() &&
+        existing &&
+        JSON.stringify(values) === originalValues
+      ) {
+        project = await invoke("update_entry", {
+          entry,
+          values: null,
+          tagEdit,
+        });
+        await refresh();
+        return;
+      }
       if ("_entryDay" in values)
         values.date = entryDateIso(
           values._entryDay,
@@ -431,10 +652,20 @@ function edit(entry = {}) {
       delete values._entryTime;
       delete values._taskPrefix;
       if ("duration" in values) values.duration = Number(values.duration) || 0;
-      project = await invoke("update_entry", { entry, values });
+      project = await invoke("update_entry", { entry, values, tagEdit });
       await refresh();
     },
   );
+  const formValues = () =>
+    JSON.stringify(Object.fromEntries(new FormData($("form"))));
+  originalValues = formValues();
+  if (tag && existing) {
+    $("fields").oninput = () => {
+      // Un classement seul reste possible sur un ancien commit sans statut.
+      $("submit").formNoValidate =
+        tag.changed() && formValues() === originalValues;
+    };
+  }
 }
 const systemTheme = matchMedia("(prefers-color-scheme: dark)");
 const themes = {
@@ -468,6 +699,12 @@ const actions = {
   "theme-dark": () => setTheme("dark"),
   "theme-system": () => setTheme("system"),
   new: () => {
+    const advanced = node("details", undefined, { class: "tag-help" });
+    advanced.append(
+      node("summary", "Options avancées"),
+      enableTags(false),
+      tagsHelp(),
+    );
     dialog(
       "Nouveau projet",
       [
@@ -475,6 +712,7 @@ const actions = {
         field("Auteur(s) Git (virgule ou point-virgule)", "me"),
         field("URL du dépôt Git (facultative)", "repoUrl"),
         field("Date de début (facultative)", "since", "", "date"),
+        advanced,
       ],
       async (form) => {
         const config = Object.fromEntries(form);
@@ -486,6 +724,7 @@ const actions = {
         if (!config.projectName || !config.me.length)
           throw new Error("Nom du projet et auteur Git requis");
         config.journalStartDate = startDateIso(config.since);
+        config.tagsEnabled = form.has("tagsEnabled");
         await accept(await invoke("create_project", { config }));
       },
     );
@@ -518,6 +757,7 @@ const actions = {
     );
   },
   "configure-export": configureExport,
+  "configure-advanced": configureAdvanced,
   preferences: async () => {
     const prefs = await invoke("preferences");
     dialog(
@@ -757,7 +997,7 @@ function showStatistics() {
 
 function exportColumns() {
   const occurrences = new Map();
-  return project.columns.map((column, index) => {
+  return journalColumns().map((column, index) => {
     const key = JSON.stringify([
       column.source,
       column.label,
@@ -774,6 +1014,16 @@ function exportColumns() {
 function selectedColumns(columns, keys) {
   if (!Array.isArray(keys)) return columns;
   return columns.filter((column) => keys.includes(column.key));
+}
+
+function unavailableTagFilter(filter) {
+  const settings = tagSettings();
+  return (
+    filter &&
+    (!settings.enabled ||
+      (filter !== "@none" &&
+        !settings.definitions.some((tag) => tag.id === filter)))
+  );
 }
 
 function configureExport() {
@@ -894,6 +1144,31 @@ function configureExport() {
           ],
           "",
         ),
+        ...(tagSettings().enabled
+          ? [
+              choice(
+                "Tags",
+                "journalTag",
+                [
+                  ["", "Tous les tags"],
+                  ["@none", "Sans tag"],
+                  ...tagSettings().definitions.map(({ id, name }) => [
+                    id,
+                    name,
+                  ]),
+                ],
+                "",
+              ),
+            ]
+          : []),
+        ...(unavailableTagFilter(saved.journalTag)
+          ? [
+              node(
+                "p",
+                "Le filtre de tag enregistré est indisponible. Vérifiez la sélection et enregistrez pour réactiver l’export.",
+              ),
+            ]
+          : []),
         preview,
       ),
       section(
@@ -960,6 +1235,7 @@ function configureExport() {
         end,
         author,
         status: entryStatus,
+        journalTag,
         source,
         separator,
         orientation,
@@ -968,6 +1244,7 @@ function configureExport() {
         period,
         ...(period === "range" ? { start, end } : {}),
         ...(["week", "month"].includes(period) ? { reference } : {}),
+        ...(journalTag ? { journalTag } : {}),
         author,
         status: entryStatus,
         source,
@@ -1094,6 +1371,10 @@ function exportReport(format, options, included) {
 async function exportJournal(format) {
   if (!project) return;
   const options = project.exportOptions ?? {};
+  if (unavailableTagFilter(options.journalTag))
+    throw new Error(
+      "Le filtre de tag est indisponible. Vérifiez et enregistrez Configuration → Structure Export.",
+    );
   const included = exportEntries(entries, options);
   if (entries.length && !included.length)
     throw new Error(

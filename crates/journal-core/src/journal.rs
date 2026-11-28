@@ -1,6 +1,10 @@
-use crate::{parse_metadata, project::Result, re};
+use crate::{parse_metadata, project::Result, re, tags};
 use serde_json::{json, Value};
-use std::{collections::HashSet, path::Path, process::Command};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+    process::Command,
+};
 
 pub fn authors(v: &Value) -> Vec<String> {
     match v {
@@ -34,6 +38,7 @@ pub fn git(repo: &Path, args: &[String]) -> Result<String> {
 }
 
 pub fn groom(message: &str) -> Value {
+    let message = tags::strip_markers(message);
     let lines: Vec<_> = message
         .split('\n')
         .filter(|s| !s.trim().is_empty())
@@ -210,6 +215,8 @@ pub fn collect_local(repo: &Path, project: &Value) -> Result<Value> {
         &configured
     });
     let mut seen = HashSet::new();
+    let tags_enabled = tags::enabled(project);
+    let mut automatic_tags = HashMap::new();
     let mut entries = Vec::new();
     let mut count = 0;
     let mut without_duration = 0;
@@ -240,6 +247,11 @@ pub fn collect_local(repo: &Path, project: &Value) -> Result<Value> {
         } else {
             format!("{prefix}{}", fields[0])
         });
+        if tags_enabled {
+            if let Some(id) = tags::from_message(project, fields[4]) {
+                automatic_tags.insert(fields[0], id);
+            }
+        }
         entries.push(e);
     }
     let with_metadata = entries.len();
@@ -264,7 +276,26 @@ pub fn collect_local(repo: &Path, project: &Value) -> Result<Value> {
         .iter()
         .filter(|x| x["type"] == "commitless")
         .count();
-    let entries = apply_exceptions(entries, &exceptions, !configured.is_empty());
+    let mut entries = apply_exceptions(entries, &exceptions, !configured.is_empty());
+    if tags_enabled {
+        let assignments = &project["journalTags"]["assignments"];
+        for entry in &mut entries {
+            let Some(key) = tags::entry_key(entry) else {
+                continue;
+            };
+            let automatic = entry["sha"]
+                .as_str()
+                .and_then(|sha| automatic_tags.get(sha))
+                .copied();
+            let selected = assignments.get(&key).map_or(automatic, Value::as_str);
+            if let Some((id, label)) =
+                selected.and_then(|id| tags::label(project, id).map(|label| (id, label)))
+            {
+                entry["journalTagId"] = json!(id);
+                entry["journalTagLabel"] = json!(label);
+            }
+        }
+    }
     Ok(
         json!({"stats":{"gitUsers":users,"fromUser":count,"withMetadata":with_metadata,"withoutDuration":without_duration,"afterExclusions":after_exclusions,"manualEntries":manual,"total":entries.len(),"issueComments":0,"issuesError":null},"entries":entries,"remoteBaseUrl":base}),
     )

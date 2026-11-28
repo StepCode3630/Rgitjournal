@@ -47,16 +47,16 @@ try {
   const patched = commit(
     "Alice",
     "2026-02-01T10:00:00Z",
-    "Titre éà [30m done]\nTexte <script>data</script>",
+    "Titre éà [30m done] [[T]]\nTexte <script>data</script>",
   );
   const excluded = commit("Zoé", "2026-02-02T10:00:00Z", "Exclu [45m]");
   commit("Alice", "2026-02-03T10:00:00Z", "Sans durée");
   commit("robot[bot]", "2026-02-04T10:00:00Z", "Bot [2h]");
   git("checkout", "-q", "-b", "autre");
-  commit(
+  const onBranch = commit(
     "Zoé",
     "2026-02-05T10:00:00+02:00",
-    "Branche\n[1][30][WIP] texte conservé",
+    "Branche\n[1][30][WIP] [[t]] texte conservé",
   );
   git("checkout", "-q", "main");
   git("remote", "add", "origin", "git@github.com:example/parity.git");
@@ -112,7 +112,9 @@ try {
   const original = JSON.stringify(legacy, null, 2);
   fs.writeFileSync(nestedFile, original);
   const nested = JSON.parse(
-    execFileSync(executable, [nestedDirectory, nestedFile], { encoding: "utf8" }),
+    execFileSync(executable, [nestedDirectory, nestedFile], {
+      encoding: "utf8",
+    }),
   );
   assert.deepEqual(nested, {
     ...actual,
@@ -123,6 +125,52 @@ try {
     ),
   });
   assert.equal(fs.readFileSync(nestedFile, "utf8"), original);
+  const journalTags = {
+    enabled: true,
+    definitions: [
+      { id: "tag-tests", name: "Tests", aliases: ["t"] },
+      { id: "tag-code", name: "Code", aliases: ["c"] },
+    ],
+    assignments: {
+      ["commit:" + patched]: "tag-code",
+      "entry:manual": "tag-tests",
+    },
+  };
+  fs.writeFileSync(file, JSON.stringify({ ...project, journalTags }));
+  const tagged = JSON.parse(
+    execFileSync(executable, [dir, file], { encoding: "utf8" }),
+  );
+  assert.equal(
+    tagged.entries.find((e) => e.sha === patched).journalTagLabel,
+    "Code",
+  );
+  assert.equal(
+    tagged.entries.find((e) => e.sha === onBranch).journalTagLabel,
+    "Tests",
+  );
+  assert.equal(
+    tagged.entries.find((e) => e.id === "manual").journalTagLabel,
+    "Tests",
+  );
+  assert.deepEqual(
+    tagged.entries.map(({ journalTagId, journalTagLabel, ...e }) => e),
+    actual.entries,
+  );
+  journalTags.assignments["commit:" + onBranch] = null;
+  fs.writeFileSync(file, JSON.stringify({ ...project, journalTags }));
+  const cleared = JSON.parse(
+    execFileSync(executable, [dir, file], { encoding: "utf8" }),
+  );
+  assert.equal(
+    cleared.entries.find((e) => e.sha === onBranch).journalTagId,
+    undefined,
+  );
+  journalTags.enabled = false;
+  fs.writeFileSync(file, JSON.stringify({ ...project, journalTags }));
+  assert.deepEqual(
+    JSON.parse(execFileSync(executable, [dir, file], { encoding: "utf8" })),
+    actual,
+  );
   console.log(
     "Parité Git JS/Rust validée : branches, auteurs, date, parsing, exclusions, modifications, entrées manuelles, statistiques et ancien projet dans un sous-dossier.",
   );

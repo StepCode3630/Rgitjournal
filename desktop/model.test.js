@@ -296,3 +296,24 @@ test("statistics compare equivalent elapsed weekdays and clip monthly buckets", 
     minutes: 15,
   });
 });
+
+test("exports combine tags with the existing filters and support untagged rows", () => {
+  const commit = {
+    date: "2026-11-20",
+    author: "Alice",
+    journalTagId: "tag-test",
+  };
+  const manual = {
+    date: "2026-11-20",
+    author: "Bob",
+    journalTagId: "tag-test",
+  };
+  const untagged = { date: "2026-11-21", author: "Alice" };
+  const entries = [commit, manual, untagged];
+  assert.deepEqual(
+    exportEntries(entries, { journalTag: "tag-test", author: "Alice" }),
+    [commit],
+  );
+  assert.deepEqual(exportEntries(entries, { journalTag: "@none" }), [untagged]);
+  assert.deepEqual(exportEntries(entries), entries);
+});

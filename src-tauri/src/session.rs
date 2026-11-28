@@ -1,4 +1,4 @@
-use gitjournal_core::{project, project::Result};
+use gitjournal_core::{project, project::Result, tags};
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -58,11 +58,24 @@ impl Session {
         self.project = Some(project.clone());
         Ok(project)
     }
-    pub fn update(&mut self, entry: &Value, values: &Value) -> Result<Value> {
+    pub fn update(
+        &mut self,
+        entry: &Value,
+        values: &Value,
+        tag_edit: Option<&Value>,
+    ) -> Result<Value> {
         if entry["commentId"].is_number() {
             return Err("Les commentaires sont à modifier sur GitHub".into());
         }
         let mut project = self.project.clone().ok_or("Aucun projet ouvert")?;
+        if values.is_null() {
+            apply_tag_edit(
+                &mut project,
+                entry,
+                tag_edit.ok_or("Modification manquante")?,
+            )?;
+            return self.replace(project);
+        }
         if let Some(status) = values.get("status") {
             if !matches!(status.as_str(), Some("Done" | "WIP")) {
                 return Err("Choisir un statut : Done ou WIP".into());
@@ -100,6 +113,9 @@ impl Session {
             if !duration.is_number() || duration.as_f64().is_none_or(|n| !n.is_finite()) {
                 return Err("Durée invalide".into());
             }
+        }
+        if let Some(edit) = tag_edit {
+            apply_tag_edit(&mut project, &patch, edit)?;
         }
         let list = project["exceptions"]
             .as_array_mut()
@@ -143,10 +159,53 @@ impl Session {
             return Err("Entrée manuelle introuvable".into());
         };
         list.remove(i);
+        if let Some(assignments) = p
+            .get_mut("journalTags")
+            .and_then(|settings| settings.get_mut("assignments"))
+            .and_then(Value::as_object_mut)
+        {
+            assignments.remove(&format!("entry:{id}"));
+        }
         self.replace(p)?;
         Ok(())
     }
 }
+fn apply_tag_edit(project: &mut Value, entry: &Value, edit: &Value) -> Result<()> {
+    if !tags::enabled(project) {
+        return Err("Les tags sont désactivés pour ce projet".into());
+    }
+    let key = tags::entry_key(entry).ok_or("Identifiant d’entrée manquant")?;
+    let choice = edit["choice"].as_str().ok_or("Choix de tag invalide")?;
+    let selected = match choice {
+        "@new" => {
+            let definition = edit["definition"].clone();
+            let id = definition["id"]
+                .as_str()
+                .ok_or("Identifiant du nouveau tag requis")?;
+            let selected = json!(id);
+            project["journalTags"]["definitions"]
+                .as_array_mut()
+                .ok_or("Liste des tags invalide")?
+                .push(definition);
+            selected
+        }
+        "" | "@none" => Value::Null,
+        id => {
+            tags::label(project, id).ok_or("Tag introuvable")?;
+            json!(id)
+        }
+    };
+    let assignments = project["journalTags"]["assignments"]
+        .as_object_mut()
+        .ok_or("Affectations de tags invalides")?;
+    if choice.is_empty() {
+        assignments.remove(&key);
+    } else {
+        assignments.insert(key, selected);
+    }
+    Ok(())
+}
+
 fn chrono_date(date: &str) -> Result<()> {
     // Reuse project validation without changing the stored date or timezone.
     let mut p = project::new_project();
@@ -171,13 +230,14 @@ mod tests {
     fn autosave_manual_edit_delete_and_restart() {
         let dir = tempfile::tempdir().unwrap();
         let (mut s, file) = prepare(dir.path());
-        let p=s.update(&json!({}),&json!({"name":"Tâche éà","date":"2026-11-13T12:00:00Z","duration":30,"status":"WIP"})).unwrap();
+        let p=s.update(&json!({}),&json!({"name":"Tâche éà","date":"2026-11-13T12:00:00Z","duration":30,"status":"WIP"}),None).unwrap();
         assert_eq!(project::load(&file).unwrap(), p);
         let entry = p["exceptions"][0].clone();
         let p = s
             .update(
                 &entry,
                 &json!({"name":"Corrigée","date":"2026-11-13T13:00:00Z","duration":45}),
+                None,
             )
             .unwrap();
         assert_eq!(p["exceptions"].as_array().unwrap().len(), 1);
@@ -190,12 +250,47 @@ mod tests {
         assert_eq!(restored.settings["lastOpenedFile"], json!(file));
     }
     #[test]
+    fn editing_only_a_tag_preserves_the_entry_and_validates_before_saving() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut s, file) = prepare(dir.path());
+        let mut p = s.project.clone().unwrap();
+        p["journalTags"] = json!({"enabled":true,"definitions":[],"assignments":{}});
+        s.replace(p).unwrap();
+        let entry = json!({"sha":"a".repeat(40),"name":"Commit","duration":45,"status":""});
+        let key = tags::entry_key(&entry).unwrap();
+        let new =
+            json!({"choice":"@new","definition":{"id":"tag-tests","name":"Tests","aliases":["t"]}});
+        let p = s.update(&entry, &Value::Null, Some(&new)).unwrap();
+        assert_eq!(p["exceptions"], json!([]));
+        assert_eq!(p["journalTags"]["assignments"][&key], "tag-tests");
+        let invalid =
+            json!({"choice":"@new","definition":{"id":"tag-other","name":"Autre","aliases":["T"]}});
+        assert!(s.update(&entry, &Value::Null, Some(&invalid)).is_err());
+        assert_eq!(project::load(&file).unwrap(), p);
+        let p = s
+            .update(&entry, &Value::Null, Some(&json!({"choice":"@none"})))
+            .unwrap();
+        assert_eq!(
+            p["journalTags"]["assignments"].get(&key),
+            Some(&Value::Null)
+        );
+        let p = s
+            .update(&entry, &Value::Null, Some(&json!({"choice":""})))
+            .unwrap();
+        assert!(p["journalTags"]["assignments"].get(&key).is_none());
+    }
+
+    #[test]
     fn failed_save_preserves_memory_and_invalid_input_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
         let (mut s, _) = prepare(dir.path());
         let previous = s.project.clone();
-        assert!(s.update(&json!({"commentId":42}), &json!({})).is_err());
-        assert!(s.update(&json!({}), &json!({"date":"invalid"})).is_err());
+        assert!(s
+            .update(&json!({"commentId":42}), &json!({}), None)
+            .is_err());
+        assert!(s
+            .update(&json!({}), &json!({"date":"invalid"}), None)
+            .is_err());
         s.path = Some(dir.path().join("missing/projet.gitj"));
         assert!(s.replace(project::new_project()).is_err());
         assert_eq!(s.project, previous);
@@ -215,7 +310,8 @@ mod tests {
             assert!(s
                 .update(
                     &json!({}),
-                    &json!({"date":"2026-01-02T12:00:00Z", "status":invalid})
+                    &json!({"date":"2026-01-02T12:00:00Z", "status":invalid}),
+                    None,
                 )
                 .is_err());
             assert_eq!(fs::read(&file).unwrap(), before);
@@ -225,6 +321,7 @@ mod tests {
                 .update(
                     &json!({}),
                     &json!({"date":"2026-01-02T12:00:00Z", "status":status}),
+                    None,
                 )
                 .unwrap();
             assert_eq!(
@@ -254,7 +351,7 @@ mod tests {
         assert_eq!(fs::read(&file).unwrap(), bytes);
         assert_eq!(loaded["columns"], project::new_project()["columns"]);
         let entry = loaded["exceptions"][0].clone();
-        s.update(&entry, &json!({"duration":45})).unwrap();
+        s.update(&entry, &json!({"duration":45}), None).unwrap();
         let saved = project::load(&file).unwrap();
         assert_eq!(saved["exceptions"][0]["duration"], 45);
         assert_eq!(saved["exceptions"][0]["name"], "Meeting");

@@ -730,3 +730,22 @@ footer {
   cursor: pointer;
   font-weight: 600;
 }
+
+.tag-help {
+  margin-block: 0.75rem;
+}
+
+.tag-help summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.tag-catalog[hidden] {
+  display: none;
+}
+
+.tag-definition {
+  padding-block: 0.5rem;
+  margin-block-end: 0.75rem;
+  border-bottom: 1px solid var(--line);
+}

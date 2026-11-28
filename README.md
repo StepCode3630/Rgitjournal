@@ -30,6 +30,7 @@ RGitJournal est un fork du projet '[gitjournal](https://github.com/ETML-INF/gitj
     - [Ouvrir un projet existant](#ouvrir-un-projet-existant)
     - [Format des messages de commit](#format-des-messages-de-commit)
     - [Commentaires d'issues](#commentaires-dissues)
+    - [Classer les entrées avec des tags](#classer-les-entrées-avec-des-tags)
     - [Ajouter une entrée manuelle](#ajouter-une-entrée-manuelle)
     - [Modifier ou exclure une entrée](#modifier-ou-exclure-une-entrée)
     - [Consulter le journal et les statistiques](#consulter-le-journal-et-les-statistiques)
@@ -404,6 +405,38 @@ Les commentaires sont filtrés par auteur : leur login GitHub doit figurer dans 
 Dans l'application, activer `"includeIssues": true` dans le `.gitj`. Le token GitHub se définit dans **Configuration → Token → GitHub** (token fine-grained avec la permission _Issues : Read-only_) ; à défaut, il est lu dans `GH_TOKEN` / `GITHUB_TOKEN`, puis via `gh auth token` (GitHub CLI). Un dépôt public fonctionne sans token, dans la limite de 60 requêtes par heure.
 
 Les commentaires ne peuvent pas être modifiés ni exclus dans RGitJournal (les exceptions du `.gitj` ne s'appliquent qu'aux commits) : pour corriger un commentaire, le modifier sur GitHub.
+
+### Classer les entrées avec des tags
+
+Dans **Fichier → Nouveau projet**, déplier **Options avancées** et cocher
+**Activer les tags**. Pour un journal existant, utiliser **Configuration →
+Options avancées**. Cette fenêtre contient une aide et permet de gérer les noms
+et alias. Plusieurs alias peuvent être séparés par une virgule ou un point-virgule.
+Un nom ou un alias doit être unique dans le journal, quelle que soit la casse.
+
+Pour un tag **Tests** avec l’alias `t`, inclure par exemple cette ligne dans un
+message Git.
+
+```text
+[45][DONE] [[t]]
+```
+
+Les doubles crochets servent au classement. `[[T]]` et `[[Tests]]` donnent le
+même résultat. Les tags inconnus sont ignorés. Deux tags reconnus différents
+laissent le commit sans tag. Ajouter l’ancien nom aux alias lors d’un renommage
+pour continuer à reconnaître les messages qui l’utilisent.
+
+La colonne **Tags** affiche le nom du tag. Dans le formulaire d’une entrée,
+choisir un tag existant, en créer un ou retirer le classement. Pour un commit,
+**Selon le message Git** rétablit le classement automatique. Pour une entrée
+manuelle, le classement se fait dans le formulaire.
+
+Dans **Configuration → Structure Export**, choisir **Tous les tags**,
+**Sans tag** ou un tag précis. Le filtre se combine avec les autres critères
+d’export et s’applique aux totaux et statistiques. L’arrêt des tags conserve
+les affectations. La suppression d’un tag demande confirmation et laisse ses
+entrées sans tag. Si l’export enregistre un filtre qui devient indisponible,
+ouvrir et réenregistrer **Structure Export** avant d’exporter.
 
 ### Ajouter une entrée manuelle
 

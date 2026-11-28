@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 pub mod github;
 pub mod journal;
 pub mod project;
+pub mod tags;
 
 fn re(pattern: &'static str) -> Regex {
     // JavaScript \s includes BOM and excludes NEL; keep the source parser's grammar.

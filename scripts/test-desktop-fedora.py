@@ -10,7 +10,7 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
  def git(*args):return subprocess.check_output(['git','-C',str(repo),*args],stderr=subprocess.PIPE)
  git('init','-q','-b','main')
  git('remote','add','origin','https://github.com/example/gui-fixture.git')
- git('-c','core.hooksPath='+str(repo),'-c','commit.gpgsign=false','-c','user.name=Test','-c','user.email=test@example.invalid','commit','--allow-empty','-m','Tâche vérifiée [30m done]\nDescription <script>data</script>')
+ git('-c','core.hooksPath='+str(repo),'-c','commit.gpgsign=false','-c','user.name=Test','-c','user.email=test@example.invalid','commit','--allow-empty','-m','Tâche vérifiée [30m done] [[T]]\nDescription <script>data</script>')
  p={'projectName':'Essai Fedora','me':'Test','journalStartDate':None,'exceptions':[],'columns':[{'label':'Date','source':'date','format':'date','field':'date'},{'label':'Tâche','source':'name','field':'name'},{'label':'Description','source':'description','field':'description'},{'label':'Durée','source':'duration','format':'duration','field':'duration'},{'label':'Statut','source':'status','field':'status'}]}
  project=repo/'essai.gitj';project.write_text(json.dumps(p))
  env={**os.environ,'XDG_CONFIG_HOME':str(d/'config'),'XDG_DATA_HOME':str(d/'data'),'GDK_BACKEND':'x11','GTK_MODULES':'gail:atk-bridge'}
@@ -87,8 +87,14 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   def type_text(text,select=True):
    if select:xdo.xdo_send_keysequence_window(xd,int(window,16),b'ctrl+a',12000)
    xdo.xdo_enter_text_window(xd,int(window,16),text.encode(),12000)
-  def set_field(name,text):
+  def set_field(name,text,pointer=False):
    target=wait_for(lambda:find('entry',name))
+   Atspi.Component.scroll_to(target,Atspi.ScrollType.ANYWHERE)
+   if pointer:
+    time.sleep(.15)
+    rect=Atspi.Component.get_extents(target,Atspi.CoordType.SCREEN)
+    xdo.xdo_move_mouse(xd,rect.x+rect.width//2,rect.y+rect.height//2,0)
+    xdo.xdo_click_window(xd,0,1)
    assert Atspi.Component.grab_focus(target)
    time.sleep(.1);type_text(text)
    wait_for(lambda:Atspi.Text.get_text(target,0,-1).lower()==text.lower())
@@ -200,8 +206,31 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
     for j in range(candidate.get_child_count()):
      window=candidate.get_child_at_index(j)
      if title in window.get_name():return window
+  menu('Configuration','Options avancées')
+  assert wait_for(lambda:find('check box','Activer les tags')).get_action_iface().do_action(0)
+  click('Ajouter un tag')
+  set_field('Nom du tag','Tests')
+  set_field('Alias (virgule ou point-virgule)','t')
+  click('Enregistrer')
+  wait_for(lambda:json.loads(project.read_text()).get('journalTags',{}).get('enabled'))
+  close_form=lambda:not find('button','Annuler')
+  wait_for(close_form)
+  before_tags=json.loads(project.read_text())['exceptions']
+  tests_tag=json.loads(project.read_text())['journalTags']['definitions'][0]
+  manual_editor=next(n for n in walk(app()) if n.get_role_name()=='button' and n.get_name()=='Modifier')
+  assert manual_editor.get_action_iface().do_action(0)
+  select_field('Tag',2)
+  set_field('Nom du tag','Code',pointer=True)
+  click('Enregistrer')
+  wait_for(lambda:len(json.loads(project.read_text())['journalTags']['definitions'])==2)
+  wait_for(close_form)
+  saved_tags=json.loads(project.read_text())
+  code_tag=saved_tags['journalTags']['definitions'][1]
+  assert saved_tags['exceptions']==before_tags
+  assert saved_tags['journalTags']['assignments']['entry:'+before_tags[0]['id']]==code_tag['id']
+  print('Activation, alias Git et création d’un tag depuis une entrée manuelle vérifiés.')
   menu('Configuration','Structure Export')
-  select_field('Source',1)
+  select_field('Tags',2)
   select_field('Séparateur',1)
   select_field('Orientation A4',1)
   for label in ['Date','Inclure les statistiques des entrées exportées','Afficher le titre du projet',
@@ -209,7 +238,7 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
    target=wait_for(lambda:find('check box',label))
    assert target.get_action_iface().do_action(0),label
   click('Enregistrer')
-  wait_for(lambda:json.loads(project.read_text()).get('exportOptions',{}).get('source')=='commit')
+  wait_for(lambda:json.loads(project.read_text()).get('exportOptions',{}).get('journalTag')==tests_tag['id'])
   options=json.loads(project.read_text())['exportOptions']
   assert options['statistics'] and options['sourceLinks'] and not options['heading'] and not options['bom']
   assert options['separator']==';' and options['orientation']=='portrait'
@@ -223,7 +252,8 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
    wait_for(lambda:output.exists() and output.stat().st_size>0)
    if extension=='csv':
     data=output.read_bytes()
-    assert data.startswith('Tâche;Description;Durée;Statut'.encode())
+    assert data.startswith('Tâche;Description;Durée;Statut;Tags'.encode())
+    assert (';'+tests_tag['name']).encode() in data
     assert 'Statistiques'.encode() in data and b'Done' in data and b'WIP' in data
     assert b'manual' not in data.lower() and b'\r\n' in data
    elif extension=='pdf':
@@ -237,13 +267,25 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
     assert 'manual' not in text.lower()
    else:
     text=output.read_text(encoding='utf-8')
-    assert text.startswith('| Tâche | Description | Durée | Statut | Lien source |')
+    assert text.startswith('| Tâche | Description | Durée | Statut | Tags | Lien source |')
+    assert '| '+tests_tag['name']+' |' in text
     assert 'Tâche vérifiée' in text and 'Total de la sélection' in text and 'Statistiques' in text
     assert 'Commits Git' in text and 'Entrées manuelles' not in text
     assert '[Voir la source](https://github.com/example/gui-fixture/commit/' in text
     assert 'manual' not in text.lower()
    print(label+' créé depuis la fenêtre Tauri et contenu vérifié.')
    time.sleep(.3)
+  menu('Configuration','Options avancées')
+  click('Supprimer le tag')
+  click('Confirmer')
+  click('Enregistrer')
+  sha=git('rev-parse','HEAD').decode().strip()
+  wait_for(lambda:len(json.loads(project.read_text())['journalTags']['definitions'])==1)
+  wait_for(close_form)
+  assert json.loads(project.read_text())['journalTags']['assignments']['commit:'+sha] is None
+  menu('Fichier','Exporter','En CSV')
+  wait_for(lambda:any('Le filtre de tag est indisponible' in accessible_label(n) for n in walk(app())))
+  print('Suppression confirmée, retour à Sans tag et blocage du filtre obsolète vérifiés.')
   menu('Fichier','Imprimer')
   native=wait_for(lambda:native_dialog('Print') or native_dialog('Imprimer'))
   cancel=next(n for n in walk(native) if n.get_role_name()=='button' and n.get_name() in ['Cancel','Annuler'])

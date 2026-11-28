@@ -315,6 +315,10 @@ export function exportEntries(entries, options = {}) {
       (!start || (day >= start && day <= end)) &&
       (!options.author || author.includes(options.author)) &&
       (!options.source || source === options.source) &&
+      (!options.journalTag ||
+        (options.journalTag === "@none"
+          ? !entry.journalTagId
+          : entry.journalTagId === options.journalTag)) &&
       (!options.status ||
         (options.status === "other"
           ? !["done", "wip"].includes(status)

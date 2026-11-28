@@ -28,6 +28,9 @@ pub fn validate(p: &Value) -> Result<()> {
     if !p.is_object() || !p["projectName"].is_string() {
         return Err("Projet invalide : nom de projet requis".into());
     }
+    if let Some(tags) = p.get("journalTags") {
+        crate::tags::validate(tags)?;
+    }
     let authors = super::journal::authors(&p["me"]);
     if authors.is_empty()
         || p["me"]

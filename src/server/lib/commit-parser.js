@@ -74,7 +74,8 @@ function stripMetadata(line) {
 
 // Groom a commit object to extract structured data
 export function groom(commit) {
-  const lines = commit.commit.message.split("\n").filter((l) => l.trim() !== "");
+  const message = commit.commit.message.replace(/\[\[[^\[\]\r\n\u2028\u2029]*\]\]/g, "");
+  const lines = message.split("\n").filter((l) => l.trim() !== "");
 
   let duration = 0;
   let status = "";
@@ -109,7 +110,7 @@ export function groom(commit) {
 
   return {
     sha: commit.sha,
-    name: name || commit.commit.message.split("\n")[0],
+    name: name || message.split("\n")[0],
     description: descLines.join("\n"),
     date: commit.commit.author.date,
     duration,

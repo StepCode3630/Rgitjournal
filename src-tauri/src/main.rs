@@ -123,6 +123,9 @@ async fn create_project(config: Value, state: State<'_, Shared>) -> Result<Optio
                 p[k] = v.clone();
             }
         }
+        if config["tagsEnabled"] == true {
+            p["journalTags"] = json!({"enabled":true,"definitions":[],"assignments":{}});
+        }
         if let Some(raw) = config["repoUrl"]
             .as_str()
             .map(str::trim)
@@ -177,13 +180,18 @@ async fn configure_project(project: Value, state: State<'_, Shared>) -> Result<V
     durable(move || state.lock().map_err(|e| e.to_string())?.replace(project)).await
 }
 #[tauri::command]
-async fn update_entry(entry: Value, values: Value, state: State<'_, Shared>) -> Result<Value> {
+async fn update_entry(
+    entry: Value,
+    values: Value,
+    tag_edit: Option<Value>,
+    state: State<'_, Shared>,
+) -> Result<Value> {
     let state = state.inner().clone();
     durable(move || {
         state
             .lock()
             .map_err(|e| e.to_string())?
-            .update(&entry, &values)
+            .update(&entry, &values, tag_edit.as_ref())
     })
     .await
 }
@@ -421,6 +429,7 @@ fn main() {
                     &token,
                     &item("configure", "Structure JSON", None)?,
                     &item("configure-export", "Structure Export", None)?,
+                    &item("configure-advanced", "Options avancées", None)?,
                 ],
             )?;
             #[cfg(target_os = "macos")]
