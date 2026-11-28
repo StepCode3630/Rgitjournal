@@ -137,11 +137,27 @@ fn commit_prefix(base: &str) -> String {
     format!("{base}/{route}/")
 }
 
-pub fn apply_exceptions(
-    entries: Vec<Value>,
-    exceptions: &[Value],
-    use_commit_link: bool,
-) -> Vec<Value> {
+// Use local remote-tracking refs only. A different remote (such as a fork)
+// cannot establish that the commit exists at the selected web URL.
+fn published_commits(repo: &Path, base: &str) -> Result<HashSet<String>> {
+    if base.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let remotes = git(repo, &["remote".into()])?;
+    let mut args = vec!["rev-list".into()];
+    for name in remotes.lines() {
+        let url = git(repo, &["remote".into(), "get-url".into(), name.into()]).unwrap_or_default();
+        if normalize_remote(&url) == base {
+            args.push(format!("--remotes={name}"));
+        }
+    }
+    if args.len() == 1 {
+        return Ok(HashSet::new());
+    }
+    Ok(git(repo, &args)?.lines().map(str::to_owned).collect())
+}
+
+pub fn apply_exceptions(entries: Vec<Value>, exceptions: &[Value]) -> Vec<Value> {
     let key = |v: &Value| {
         v["sha"]
             .as_str()
@@ -162,9 +178,6 @@ pub fn apply_exceptions(
             let mut patched = json!({"source":e["source"],"branch":e["branch"]});
             if let Some(obj) = x.as_object() {
                 patched.as_object_mut().unwrap().extend(obj.clone());
-            }
-            if use_commit_link {
-                patched["url"] = e["url"].clone();
             }
             all.push(patched);
         } else {
@@ -209,11 +222,13 @@ pub fn collect_local(repo: &Path, project: &Value) -> Result<Value> {
     let raw = git(repo, &args)?;
     let base = remote(repo);
     let configured = normalize_remote(project["repoUrl"].as_str().unwrap_or(""));
-    let prefix = commit_prefix(if configured.is_empty() {
+    let destination = if configured.is_empty() {
         &base
     } else {
         &configured
-    });
+    };
+    let prefix = commit_prefix(destination);
+    let published = published_commits(repo, destination)?;
     let mut seen = HashSet::new();
     let tags_enabled = tags::enabled(project);
     let mut automatic_tags = HashMap::new();
@@ -242,11 +257,6 @@ pub fn collect_local(repo: &Path, project: &Value) -> Result<Value> {
         e["date"] = json!(fields[2]);
         e["source"] = json!("commit");
         e["branch"] = json!(branch);
-        e["url"] = json!(if prefix.is_empty() {
-            String::new()
-        } else {
-            format!("{prefix}{}", fields[0])
-        });
         if tags_enabled {
             if let Some(id) = tags::from_message(project, fields[4]) {
                 automatic_tags.insert(fields[0], id);
@@ -276,7 +286,17 @@ pub fn collect_local(repo: &Path, project: &Value) -> Result<Value> {
         .iter()
         .filter(|x| x["type"] == "commitless")
         .count();
-    let mut entries = apply_exceptions(entries, &exceptions, !configured.is_empty());
+    let mut entries = apply_exceptions(entries, &exceptions);
+    for entry in &mut entries {
+        if entry["source"] == "commit" {
+            let url = entry["sha"]
+                .as_str()
+                .map(|sha| sha.trim().to_ascii_lowercase())
+                .filter(|sha| !prefix.is_empty() && published.contains(sha))
+                .map_or_else(String::new, |sha| format!("{prefix}{sha}"));
+            entry["url"] = json!(url);
+        }
+    }
     if tags_enabled {
         let assignments = &project["journalTags"]["assignments"];
         for entry in &mut entries {
@@ -353,7 +373,7 @@ mod tests {
             json!({"sha":"aaa","name":"new"}),
             json!({"type":"commitless","name":"manual"}),
         ];
-        let r = apply_exceptions(e, &x, false);
+        let r = apply_exceptions(e, &x);
         assert_eq!(r[0]["name"], "new");
         assert_eq!(r[0]["branch"], "main");
         assert_eq!(r[1]["source"], "manual");

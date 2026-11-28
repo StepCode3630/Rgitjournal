@@ -475,6 +475,14 @@ Gitea selon l’adresse ; les autres hébergeurs ont une icône Git générique 
 leur nom de domaine en infobulle. Les icônes sont embarquées et ne déclenchent
 aucune requête réseau pour être affichées.
 
+Un commit dont la publication n’est pas confirmée affiche le logo Git orange.
+Survoler l’icône ou cliquer dessus pour lire son état. Le lien vers l’hébergeur
+apparaît lorsque les références de suivi locales du dépôt distant associé
+contiennent le commit. Après un push, utiliser **Affichage → Actualiser**.
+La vérification utilise les références que Git connaît localement, sans requête
+vers l’hébergeur. Si `repoUrl` est renseigné, le remote suivi doit correspondre
+à cette adresse.
+
 **Statistiques** permet de consulter la semaine en cours, le mois, un intervalle
 de dates ou tout le journal. Les périodes suivent le calendrier UTC. Le mode
 hebdomadaire compare les mêmes jours écoulés de la semaine précédente.

@@ -47,7 +47,8 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   else:raise RuntimeError('Interface non trouvée : '+repr(names))
   print('Journal Git rendu dans la webview Tauri.')
   assert any(name.startswith('RGitJournal') for name in names)
-  assert any(n.get_role_name()=='link' and n.get_name()=='Voir le commit sur GitHub' for n in walk(a))
+  assert any(n.get_role_name()=='button' and n.get_name()=='Commit local — push non confirmé' for n in walk(a))
+  assert not any(n.get_role_name()=='link' and n.get_name()=='Voir le commit sur GitHub' for n in walk(a))
   bar=next(n for n in walk(a) if n.get_role_name()=='menu bar')
   assert [bar.get_child_at_index(i).get_name() for i in range(bar.get_child_count())]==[
    'Fichier','Édition','Affichage','Configuration']
@@ -67,6 +68,16 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
    return next((n for n in walk(app()) if n.get_role_name()==role and n.get_name()==name),None)
   def click(name):
    target=wait_for(lambda:find('button',name));assert target.get_action_iface().do_action(0);time.sleep(.25)
+  # The welcome flow already opened the entry editor. Close it to test the local icon.
+  click('Annuler')
+  click('Commit local — push non confirmé')
+  wait_for(lambda:any('Ce commit est local.' in Atspi.Text.get_text(n,0,-1)
+                      for n in walk(app()) if n.get_role_name()=='status bar' and n.get_text_iface()))
+  git('update-ref','refs/remotes/origin/main','HEAD')
+  menu('Affichage','Actualiser')
+  wait_for(lambda:find('link','Voir le commit sur GitHub'))
+  print('Icône Git locale, message au clic et lien GitHub après actualisation vérifiés.')
+  click('+ Ajouter une entrée')
   xdo=ctypes.CDLL(ctypes.util.find_library('xdo'))
   xdo.xdo_new.restype=ctypes.c_void_p;xdo.xdo_new.argtypes=[ctypes.c_char_p]
   xd=xdo.xdo_new(None)
@@ -310,6 +321,8 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   print('Dernier projet restauré au redémarrage, sans argument de fichier.')
   window=next(line.split()[0] for line in subprocess.check_output(['wmctrl','-lp'],text=True).splitlines() if len(line.split())>2 and line.split()[2]==str(proc.pid))
   subprocess.run(['wmctrl','-ia',window],check=True)
+  git('remote','add','gitlab','https://gitlab.com/example/gui-fixture.git')
+  git('update-ref','refs/remotes/gitlab/main','HEAD')
   menu('Fichier','Nouveau projet')
   set_field('Nom du projet','Nouveau test')
   set_field('Auteur(s) Git (virgule ou point-virgule)','Test')

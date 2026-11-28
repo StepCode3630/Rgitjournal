@@ -60,6 +60,9 @@ try {
   );
   git("checkout", "-q", "main");
   git("remote", "add", "origin", "git@github.com:example/parity.git");
+  git("remote", "add", "elsewhere", "git@gitlab.com:example/parity.git");
+  git("update-ref", "refs/remotes/origin/main", patched);
+  git("update-ref", "refs/remotes/elsewhere/work", onBranch);
   const project = {
     projectName: "Parité synthétique",
     me: ["Alice", "Zoé"],
@@ -94,7 +97,25 @@ try {
   const actual = JSON.parse(
     execFileSync(executable, [dir, file], { encoding: "utf8" }),
   );
-  assert.deepEqual(actual.entries, expected.entries);
+  const withoutUrl = ({ url, ...entry }) => entry;
+  assert.deepEqual(
+    actual.entries.map(withoutUrl),
+    expected.entries.map(withoutUrl),
+  );
+  assert.equal(
+    actual.entries.find((e) => e.sha === patched).url,
+    "https://github.com/example/parity/commit/" + patched,
+  );
+  assert.equal(actual.entries.find((e) => e.sha === onBranch).url, "");
+  git("update-ref", "refs/remotes/origin/work", onBranch);
+  const afterPush = JSON.parse(
+    execFileSync(executable, [dir, file], { encoding: "utf8" }),
+  );
+  assert.equal(
+    afterPush.entries.find((e) => e.sha === onBranch).url,
+    "https://github.com/example/parity/commit/" + onBranch,
+  );
+  git("update-ref", "-d", "refs/remotes/origin/work");
   expected.stats.gitUsers.sort();
   actual.stats.gitUsers.sort();
   const { withoutDuration, ...parityStats } = actual.stats;
@@ -119,12 +140,24 @@ try {
   assert.deepEqual(nested, {
     ...actual,
     entries: actual.entries.map((entry) =>
-      entry.source === "commit"
-        ? { ...entry, url: legacy.repoUrl + "/commit/" + entry.sha }
-        : entry,
+      entry.source === "commit" ? { ...entry, url: "" } : entry,
     ),
   });
   assert.equal(fs.readFileSync(nestedFile, "utf8"), original);
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      ...project,
+      repoUrl: "https://gitlab.com/example/parity",
+    }),
+  );
+  const gitlab = JSON.parse(
+    execFileSync(executable, [dir, file], { encoding: "utf8" }),
+  );
+  assert.equal(
+    gitlab.entries.find((e) => e.sha === onBranch).url,
+    "https://gitlab.com/example/parity/-/commit/" + onBranch,
+  );
   const journalTags = {
     enabled: true,
     definitions: [

@@ -63,7 +63,7 @@
     --bar-muted: #c6aa96;
   }
 
-  :root[data-theme="dark"] .host-link img {
+  :root[data-theme="dark"] .host-link:not(.local-commit) img {
     filter: brightness(0) invert(1);
   }
 }
@@ -269,6 +269,9 @@ tbody tr[data-date]:nth-child(even) {
 }
 .host-link:hover {
   background: var(--accent-soft);
+}
+.row-actions .local-commit {
+  padding: 0;
 }
 .host-link img {
   width: 20px;

@@ -342,6 +342,31 @@ function commitLink(entry) {
   return a;
 }
 
+function localCommitButton() {
+  const label = "Commit local — push non confirmé";
+  const button = node("button", undefined, {
+    type: "button",
+    class: "host-link local-commit",
+    "aria-label": label,
+    title: label,
+  });
+  button.append(
+    node("img", undefined, {
+      src: "icons/git-local.svg",
+      alt: "",
+      width: "20",
+      height: "20",
+    }),
+  );
+  button.onclick = (event) => {
+    event.stopPropagation();
+    status(
+      "Ce commit est local. Git ne confirme pas son push vers le dépôt distant configuré.",
+    );
+  };
+  return button;
+}
+
 function barChart(title, caption, items, format) {
   const figure = node("figure", undefined, {
     class: "stat-chart",
@@ -467,6 +492,7 @@ function render() {
         actions.append(b);
       }
       if (entry.url) actions.append(commitLink(entry));
+      else if (entry.source === "commit") actions.append(localCommitButton());
 
       row.append(actions);
       body.append(row);
