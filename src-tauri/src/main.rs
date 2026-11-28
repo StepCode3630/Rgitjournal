@@ -346,7 +346,7 @@ fn main() {
             let legacy = dirs::config_dir().map(|p| p.join("GitJournal").join("settings.json"));
             let session = session::Session::new(settings, legacy).map_err(std::io::Error::other)?;
             app.manage(Arc::new(Mutex::new(session)));
-            use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+            use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
             let item = |id, label, shortcut: Option<&str>| {
                 MenuItem::with_id(app, id, label, true, shortcut)
             };
@@ -365,8 +365,8 @@ fn main() {
                 "Fichier",
                 true,
                 &[
-                    &item("new", "Nouveau projet", Some("CmdOrCtrl+N"))?,
-                    &item("open", "Ouvrir un projet", Some("CmdOrCtrl+O"))?,
+                    &item("new", "Nouveau projet…", Some("CmdOrCtrl+N"))?,
+                    &item("open", "Ouvrir un projet…", Some("CmdOrCtrl+O"))?,
                     &item("save", "Enregistrer", Some("CmdOrCtrl+S"))?,
                     &export,
                     &item("print", "Imprimer", Some("CmdOrCtrl+P"))?,
@@ -415,46 +415,93 @@ fn main() {
                     )?,
                 ],
             )?;
-            let token = Submenu::with_items(
+            let structure = item("configure", "Structure JSON", None)?;
+            let export_settings = item("configure-export", "Structure Export", None)?;
+            let advanced = item("configure-advanced", "Options avancées", None)?;
+            let about = PredefinedMenuItem::about(
                 app,
-                "Token",
-                true,
-                &[&item("preferences", "GitHub", Some("CmdOrCtrl+,"))?],
-            )?;
-            let configuration = Submenu::with_items(
-                app,
-                "Configuration",
-                true,
-                &[
-                    &token,
-                    &item("configure", "Structure JSON", None)?,
-                    &item("configure-export", "Structure Export", None)?,
-                    &item("configure-advanced", "Options avancées", None)?,
-                ],
+                Some("À propos de RGitJournal"),
+                Some(AboutMetadata {
+                    name: Some(app.package_info().name.clone()),
+                    version: Some(app.package_info().version.to_string()),
+                    ..Default::default()
+                }),
             )?;
             #[cfg(target_os = "macos")]
             {
+                file_menu.insert(
+                    &Submenu::with_items(
+                        app,
+                        "Réglages du journal",
+                        true,
+                        &[&structure, &export_settings, &advanced],
+                    )?,
+                    3,
+                )?;
+                file_menu.insert(&item("add", "Ajouter une entrée…", None)?, 3)?;
+                view.insert(&item("stats", "Statistiques", None)?, 1)?;
                 let application = Submenu::with_items(
                     app,
                     "RGitJournal",
                     true,
                     &[
-                        &PredefinedMenuItem::about(app, None, None)?,
+                        &about,
+                        &PredefinedMenuItem::separator(app)?,
+                        &item("preferences", "Réglages…", Some("Cmd+,"))?,
+                        &PredefinedMenuItem::separator(app)?,
                         &PredefinedMenuItem::hide(app, None)?,
                         &PredefinedMenuItem::hide_others(app, None)?,
                         &PredefinedMenuItem::quit(app, Some("Quitter"))?,
                     ],
                 )?;
+                let window = Submenu::with_items(
+                    app,
+                    "Fenêtre",
+                    true,
+                    &[
+                        &PredefinedMenuItem::minimize(app, Some("Réduire"))?,
+                        &PredefinedMenuItem::maximize(app, Some("Zoom"))?,
+                    ],
+                )?;
+                let help = Submenu::with_items(
+                    app,
+                    "Aide",
+                    true,
+                    &[&item("help", "Aide RGitJournal", None)?],
+                )?;
                 app.set_menu(Menu::with_items(
                     app,
-                    &[&application, &file_menu, &edit, &view, &configuration],
+                    &[&application, &file_menu, &edit, &view, &window, &help],
                 )?)?;
+                window.set_as_windows_menu_for_nsapp()?;
+                help.set_as_help_menu_for_nsapp()?;
             }
             #[cfg(not(target_os = "macos"))]
-            app.set_menu(Menu::with_items(
-                app,
-                &[&file_menu, &edit, &view, &configuration],
-            )?)?;
+            {
+                let token = Submenu::with_items(
+                    app,
+                    "Token",
+                    true,
+                    &[&item("github-token", "GitHub", Some("Ctrl+,"))?],
+                )?;
+                let configuration = Submenu::with_items(
+                    app,
+                    "Configuration",
+                    true,
+                    &[
+                        &token,
+                        &structure,
+                        &export_settings,
+                        &advanced,
+                        &PredefinedMenuItem::separator(app)?,
+                        &about,
+                    ],
+                )?;
+                app.set_menu(Menu::with_items(
+                    app,
+                    &[&file_menu, &edit, &view, &configuration],
+                )?)?;
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

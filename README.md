@@ -234,8 +234,9 @@ d’installation de votre système ci-dessus. Reconstruire le paquet après une 
 
 ## Utilisation
 
-La barre de menus native regroupe **Fichier**, **Édition**, **Affichage**
-et **Configuration**. Au-dessus du journal, à droite, le graphique ouvre
+Au premier lancement, **Ouvrir un journal…** et **Créer un journal…** donnent
+accès aux mêmes parcours que le menu **Fichier**.
+Au-dessus du journal, à droite, le graphique ouvre
 **Statistiques** et le bouton **?** ouvre **Aide**. Pour exporter un rapport,
 ouvrir **Fichier → Exporter** et choisir **En PDF**, **En Markdown** ou **En CSV**.
 
@@ -244,8 +245,11 @@ ou **Mode système**. Le mode système suit l’apparence détectée par la vue 
 Le choix est mémorisé pour les prochains lancements. L’impression utilise le thème clair.
 **Affichage → Mode plein écran** permet d’entrer et de sortir du plein écran.
 
-**Configuration → Token → GitHub** ouvre le réglage du jeton.
-**Configuration → Structure JSON** ouvre le fichier projet dans l’éditeur intégré.
+Sur Windows et Linux, **Configuration → Token → GitHub** ouvre le réglage du jeton.
+Sur macOS, **RGitJournal → Réglages…** permet de choisir le thème et le jeton,
+et les menus **Fenêtre** et **Aide** donnent accès aux commandes macOS.
+Les réglages propres au fichier `.gitj` (dont **Structure JSON**) se trouvent dans
+**Fichier → Réglages du journal** sur macOS et dans **Configuration** sur Windows et Linux.
 
 ### Créer un nouveau projet
 
@@ -402,7 +406,7 @@ Contrairement aux commits, **tous les commentaires sont inclus**, même sans dur
 
 Les commentaires sont filtrés par auteur : leur login GitHub doit figurer dans `me` ou dans `githubUsers` (sans `.gitj`, tous les auteurs sont pris en compte).
 
-Dans l'application, activer `"includeIssues": true` dans le `.gitj`. Le token GitHub se définit dans **Configuration → Token → GitHub** (token fine-grained avec la permission _Issues : Read-only_) ; à défaut, il est lu dans `GH_TOKEN` / `GITHUB_TOKEN`, puis via `gh auth token` (GitHub CLI). Un dépôt public fonctionne sans token, dans la limite de 60 requêtes par heure.
+Dans l'application, activer `"includeIssues": true` dans le `.gitj`. Le jeton GitHub se définit dans les réglages de l’application (jeton fine-grained avec la permission _Issues : Read-only_). À défaut, il est lu dans `GH_TOKEN` / `GITHUB_TOKEN`, puis via `gh auth token` (GitHub CLI). Un dépôt public fonctionne sans jeton, dans la limite de 60 requêtes par heure.
 
 Les commentaires ne peuvent pas être modifiés ni exclus dans RGitJournal (les exceptions du `.gitj` ne s'appliquent qu'aux commits) : pour corriger un commentaire, le modifier sur GitHub.
 
@@ -431,16 +435,17 @@ choisir un tag existant, en créer un ou retirer le classement. Pour un commit,
 **Selon le message Git** rétablit le classement automatique. Pour une entrée
 manuelle, le classement se fait dans le formulaire.
 
-Dans **Configuration → Structure Export**, choisir **Tous les tags**,
+Dans les réglages du journal, ouvrir **Structure Export** et choisir **Tous les tags**,
 **Sans tag** ou un tag précis. Le filtre se combine avec les autres critères
 d’export et s’applique aux totaux et statistiques. L’arrêt des tags conserve
 les affectations. La suppression d’un tag demande confirmation et laisse ses
 entrées sans tag. Si l’export enregistre un filtre qui devient indisponible,
-ouvrir et réenregistrer **Structure Export** avant d’exporter.
+sélectionner un autre tag dans l’aperçu d’export. Pour mémoriser le nouveau filtre,
+réenregistrer **Structure Export**.
 
 ### Ajouter une entrée manuelle
 
-1. Cliquer sur le bouton **+** en bas du tableau
+1. Cliquer sur **Ajouter une entrée** au-dessus du tableau
 2. Choisir la date avec le calendrier, puis l’heure locale dans le champ séparé.
 3. Saisir la tâche ; le menu de préfixes propose `feat`, `fix`, `docs`, `chore`, etc.
    Le préfixe est facultatif et le texte reste libre. Changer le préfixe conserve
@@ -467,7 +472,8 @@ Cliquer sur une ligne du tableau pour ouvrir le formulaire de modification.
 
 Le tableau utilise des en-têtes sur une seule ligne, des lignes alternées et des
 totaux distincts. Le tableau défile dans l’espace disponible, avec les en-têtes
-visibles. Il défile aussi horizontalement si les colonnes dépassent la fenêtre.
+visibles. Dans une fenêtre étroite ou à fort zoom, la vue compacte présente les
+informations essentielles. **Détails** affiche toutes les colonnes configurées.
 **Ajouter une entrée**, **Statistiques** et **Aide** restent au-dessus du tableau.
 Les boîtes de dialogue longues défilent dans leur propre fenêtre.
 Les liens de commits affichent l’icône de GitHub, GitLab, Bitbucket, Codeberg ou
@@ -504,9 +510,12 @@ de durée après le filtrage d’auteur et de date et l’exclusion des bots.
 | Exporter en Markdown (`.md`) | Menu **Fichier → Exporter → En Markdown** |
 | Imprimer                     | `Cmd+P` / `Ctrl+P`                        |
 
-Dans **Configuration → Structure Export**, choisir les entrées à inclure
-avant d’utiliser **Fichier → Exporter**. Les réglages sont enregistrés dans
-`exportOptions` dans le fichier `.gitj` du projet.
+Dans **Fichier → Exporter**, choisir le format. Le dialogue d’aperçu indique le
+nombre d’entrées retenues et les filtres actifs, et présente les options du format
+sélectionné. Cliquer sur **Exporter…** pour choisir le fichier de destination.
+Les modifications dans l’aperçu s’appliquent à cet export. Pour mémoriser les
+réglages dans `exportOptions` du fichier `.gitj`, utiliser **Structure Export**
+dans les réglages du journal.
 
 - **Période** — toutes les dates, un intervalle inclusif, une semaine du lundi
   au dimanche ou un mois civil. Pour une semaine ou un mois, choisir une date
@@ -539,7 +548,8 @@ Menu : **Fichier > Enregistrer** (`Cmd+S` / `Ctrl+S`)
 Les ajouts, modifications, exclusions et suppressions sont enregistrés immédiatement.
 En cas d’échec d’écriture, l’erreur reste visible et l’état enregistré n’est pas remplacé.
 Les écritures utilisent un temporaire dans le dossier cible et la fermeture attend les écritures en cours.
-**Configuration → Structure JSON** permet d’éditer le JSON du `.gitj`, y compris les colonnes personnalisées.
+**Structure JSON**, dans les réglages du journal, permet d’éditer le JSON du
+`.gitj`, y compris les colonnes personnalisées.
 
 ## Journal automatique avec GitHub Actions
 
@@ -585,7 +595,7 @@ node src/cli.js --help
 | `Cmd/Ctrl + P`                                  | Imprimer                |
 | `Cmd/Ctrl + R`                                  | Actualiser              |
 | `F11` (Windows/Linux), `Ctrl + Cmd + F` (macOS) | Basculer le plein écran |
-| `Cmd/Ctrl + ,`                                  | Token GitHub            |
+| `Cmd + ,` (macOS), `Ctrl + ,` (Windows/Linux)    | Réglages de l’app / jeton GitHub |
 | `Cmd/Ctrl + +/-`                                | Zoom                    |
 
 ## Versionner vos projets

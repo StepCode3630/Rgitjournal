@@ -10,7 +10,7 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
  def git(*args):return subprocess.check_output(['git','-C',str(repo),*args],stderr=subprocess.PIPE)
  git('init','-q','-b','main')
  git('remote','add','origin','https://github.com/example/gui-fixture.git')
- git('-c','core.hooksPath='+str(repo),'-c','commit.gpgsign=false','-c','user.name=Test','-c','user.email=test@example.invalid','commit','--allow-empty','-m','Tâche vérifiée [30m done] [[T]]\nDescription <script>data</script>')
+ git('-c','core.hooksPath='+str(repo),'-c','commit.gpgsign=false','-c','user.name=Test','-c','user.email=test@example.invalid','commit','--allow-empty','-m','Tâche vérifiée [30m done] [[T]]\nDescription <script>data</script>\nDeuxième ligne')
  p={'projectName':'Essai Fedora','me':'Test','journalStartDate':None,'exceptions':[],'columns':[{'label':'Date','source':'date','format':'date','field':'date'},{'label':'Tâche','source':'name','field':'name'},{'label':'Description','source':'description','field':'description'},{'label':'Durée','source':'duration','format':'duration','field':'duration'},{'label':'Statut','source':'status','field':'status'}]}
  project=repo/'essai.gitj';project.write_text(json.dumps(p))
  env={**os.environ,'XDG_CONFIG_HOME':str(d/'config'),'XDG_DATA_HOME':str(d/'data'),'GDK_BACKEND':'x11','GTK_MODULES':'gail:atk-bridge'}
@@ -68,6 +68,17 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
    return next((n for n in walk(app()) if n.get_role_name()==role and n.get_name()==name),None)
   def click(name):
    target=wait_for(lambda:find('button',name));assert target.get_action_iface().do_action(0);time.sleep(.25)
+  def accessible_label(n):
+   try:return n.get_name() or (Atspi.Text.get_text(n,0,-1) if n.get_text_iface() else '')
+   except Exception:return ''
+  def entry_editor(task):
+   for editor in walk(app()):
+    if editor.get_role_name()!='button' or editor.get_name()!='Modifier':continue
+    row=editor.get_parent()
+    while row and row.get_role_name() not in ['table row','row','table']:
+     row=row.get_parent()
+    if row and row.get_role_name()!='table' and any(task in accessible_label(n).lower() for n in walk(row)):
+     return editor
   # The welcome flow already opened the entry editor. Close it to test the local icon.
   click('Annuler')
   click('Commit local — push non confirmé')
@@ -117,6 +128,11 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
    options=[n for n in walk(target) if n.get_role_name()=='menu item']
    assert options[index].get_action_iface().do_action(0)
    time.sleep(.2)
+  def pointer_click(name):
+   target=wait_for(lambda:find('button',name))
+   Atspi.Component.scroll_to(target,Atspi.ScrollType.ANYWHERE);time.sleep(.2)
+   rect=Atspi.Component.get_extents(target,Atspi.CoordType.SCREEN)
+   xdo.xdo_move_mouse(xd,rect.x+rect.width//2,rect.y+rect.height//2,0);xdo.xdo_click_window(xd,0,1)
   set_field('Tâche','Manual <script>data</script>')
   set_field('Description','Description test')
   set_field('Durée (min)','30')
@@ -130,9 +146,7 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   saved=json.loads(project.read_text())['exceptions'][0]
   assert saved['duration']==30 and saved['name'].lower()=='feat: manual <script>data</script>' and saved['status']=='Done'
   print('Ajout depuis le formulaire et sauvegarde automatique validés.')
-  wait_for(lambda:find('button','Modifier'))
-  edits=[n for n in walk(app()) if n.get_role_name()=='button' and n.get_name()=='Modifier']
-  edits[0].get_action_iface().do_action(0)
+  assert wait_for(lambda:entry_editor('feat: manual')).get_action_iface().do_action(0)
   set_field('Durée (min)','45')
   target=wait_for(lambda:find('radio button','WIP'));assert target.get_action_iface().do_action(0)
   wait_for(lambda:target.get_state_set().contains(Atspi.StateType.CHECKED))
@@ -164,9 +178,10 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   assert abs((add_rect.y+add_rect.height/2)-(stats_rect.y+stats_rect.height/2))<=2
   assert stats_rect.x+stats_rect.width<=help_rect.x
   assert stats_rect.x>table_rect.x+table_rect.width/2
-  heading=wait_for(lambda:next((n for n in walk(table) if n.get_role_name()=='column header'),None))
   editor=wait_for(lambda:find('button','Modifier'))
   subprocess.run(['wmctrl','-ir',window,'-e','0,-1,-1,680,290'],check=True)
+  heading=wait_for(lambda:next((n for n in walk(app()) if n.get_role_name()=='column header'
+   and n.get_text_iface() and Atspi.Text.get_text(n,0,-1)=='Entrée'),None))
   wait_for(lambda:bounds(heading).width>0 and bounds(help_button).x < help_rect.x)
   xdo.xdo_send_keysequence_window(xd,0,b'ctrl+plus',12000)
   time.sleep(.2)
@@ -178,38 +193,58 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   xdo.xdo_move_mouse(xd,rect.x+rect.width//2,rect.y+rect.height//2,0)
   for _ in range(3):xdo.xdo_click_window(xd,0,5)
   wait_for(lambda:bounds(editor).y<row_y)
-  assert [bounds(n).y for n in (add_button, stats_button, help_button, heading)]==fixed_positions
+  current_positions=[bounds(n).y for n in (add_button, stats_button, help_button, heading)]
+  assert current_positions==fixed_positions,(fixed_positions,current_positions)
+  subprocess.run(['wmctrl','-ir',window,'-e','0,-1,-1,680,420'],check=True)
+  for zoom_step in range(2,11):
+   xdo.xdo_send_keysequence_window(xd,0,b'ctrl+plus',12000)
+   if zoom_step not in [5,10]:continue
+   time.sleep(.2)
+   assert abs(bounds(help_button).width-help_rect.width*(1+zoom_step/10))<=2
+   assert bounds(region).height>170,bounds(region).height
+   assert Atspi.Component.grab_focus(region)
+   xdo.xdo_send_keysequence_window(xd,0,b'Tab',12000)
+   focused=wait_for(lambda:next((n for n in walk(app()) if n.get_name()=='Modifier'
+    and n.get_state_set().contains(Atspi.StateType.FOCUSED)),None))
+   assert bounds(focused).y < bounds(region).y+bounds(region).height
+   xdo.xdo_send_keysequence_window(xd,0,b'Return',12000)
+   editor_dialog=wait_for(lambda:find('dialog','Modifier une entrée'))
+   submit=wait_for(lambda:find('button','Enregistrer'))
+   assert bounds(submit).y+bounds(submit).height <= bounds(editor_dialog).y+bounds(editor_dialog).height
+   xdo.xdo_send_keysequence_window(xd,0,b'Escape',12000)
+   wait_for(lambda:not find('dialog','Modifier une entrée'))
+  click('Détails')
+  wait_for(lambda:find('dialog','Détail de l’entrée'))
+  click('Fermer')
   xdo.xdo_send_keysequence_window(xd,0,b'ctrl+0',12000)
   subprocess.run(['wmctrl','-ir',window,'-e','0,-1,-1,1200,800'],check=True)
-  print('Défilement du tableau seul et en-têtes fixes vérifiés dans une fenêtre réduite.')
-  click('Statistiques');wait_for(lambda:find('button','Annuler'))
-  def accessible_label(n):
-   try:return n.get_name() or Atspi.Text.get_text(n,0,-1)
-   except Exception:return ''
+  print('En-têtes fixes, affichage compact et modification au clavier à 150 % et 200 % vérifiés.')
+  click('Statistiques');wait_for(lambda:find('button','Fermer'))
   names=[accessible_label(n) for n in walk(app())]
   assert any('Évolution de la durée' in name for name in names)
   assert any('Mêmes jours écoulés' in name for name in names)
   assert any('Temps par type de tâche' in name for name in names)
   assert any('Répartition par source' in name for name in names)
   assert any('WIP à revoir (1)' in name for name in names)
-  click('feat')
+  click('feat, 0h 45min, afficher les entrées')
   wait_for(lambda:find('heading','Entrées · feat'))
   pending=wait_for(lambda:next((n for n in walk(app()) if n.get_role_name()=='button' and 'feat: manual' in n.get_name().lower()),None))
   assert pending.get_action_iface().do_action(0)
-  wait_for(lambda:not find('button','Annuler'))
+  wait_for(lambda:not find('button','Fermer'))
   click('Statistiques')
   select_field('Période des statistiques',1)
   wait_for(lambda:any('Évolution de la durée' in accessible_label(n) for n in walk(app())))
   assert any('Répartition des statuts' in name for name in names)
-  click('Annuler')
+  click('Fermer')
   click('Aide')
   wait_for(lambda:find('heading','Aide RGitJournal'))
-  wait_for(lambda:find('heading','Dans le terminal'))
+  terminal=wait_for(lambda:find('heading','Dans le terminal'))
+  assert bounds(terminal).y>bounds(find('heading','Aide RGitJournal')).y
   wait_for(lambda:find('heading','Dans une interface graphique'))
   help_command='git commit -m "feat(utilisateurs): exemple" -m "[45][DONE]" -m "Description"'
   assert any(help_command in accessible_label(n) for n in walk(app()))
   wait_for(lambda:next((n for n in walk(app()) if n.get_role_name()=='image' and n.get_name().startswith('GitKraken avec le titre')),None))
-  click('Annuler')
+  click('Fermer')
   print('Préférences, statistiques et aide ouvertes et fermées.')
   def native_dialog(title):
    candidate=app()
@@ -228,7 +263,7 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   wait_for(close_form)
   before_tags=json.loads(project.read_text())['exceptions']
   tests_tag=json.loads(project.read_text())['journalTags']['definitions'][0]
-  manual_editor=next(n for n in walk(app()) if n.get_role_name()=='button' and n.get_name()=='Modifier')
+  manual_editor=wait_for(lambda:entry_editor('feat: manual'))
   assert manual_editor.get_action_iface().do_action(0)
   select_field('Tag',2)
   set_field('Nom du tag','Code',pointer=True)
@@ -254,8 +289,26 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   assert options['statistics'] and options['sourceLinks'] and not options['heading'] and not options['bom']
   assert options['separator']==';' and options['orientation']=='portrait'
   print('Structure Export enregistrée dans le projet.')
+  menu('Fichier','Exporter','En CSV')
+  select_field('Tags',3)
+  wait_for(lambda:any('1 entrée(s) à exporter · Code' in accessible_label(n) for n in walk(app())))
+  click('Exporter…')
+  native=wait_for(lambda:native_dialog('Exporter le journal en CSV'))
+  native_cancel=next(n for n in walk(native) if n.get_role_name()=='button' and n.get_name() in ['Cancel','Annuler'])
+  assert native_cancel.get_action_iface().do_action(0)
+  wait_for(lambda:not native_dialog('Exporter le journal en CSV'))
+  assert find('heading','Exporter en CSV')
+  assert json.loads(project.read_text())['exportOptions']==options
+  click('Annuler')
+  print('Aperçu des filtres et annulation de l’export sans modifier le projet vérifiés.')
+  subprocess.run(['wmctrl','-ir',window,'-e','0,-1,-1,680,420'],check=True)
+  wait_for(lambda:find('button','Détails'))
   for label,extension in [('CSV','csv'),('PDF','pdf'),('Markdown','md')]:
    menu('Fichier','Exporter','En '+label)
+   wait_for(lambda:find('heading','Exporter en '+label))
+   wait_for(lambda:any('1 entrée(s) à exporter · Tests' in accessible_label(n) for n in walk(app())))
+   assert not any(find('combo box',setting) for extension_label,setting in [('CSV','Séparateur'),('PDF','Orientation A4')] if extension_label!=label)
+   click('Exporter…')
    native=wait_for(lambda:native_dialog('Exporter le journal en '+label))
    save=next(n for n in walk(native) if n.get_role_name()=='button' and n.get_name() in ['Save','Enregistrer'])
    assert save.get_action_iface().do_action(0)
@@ -265,6 +318,7 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
     data=output.read_bytes()
     assert data.startswith('Tâche;Description;Durée;Statut;Tags'.encode())
     assert (';'+tests_tag['name']).encode() in data
+    assert 'Description (balises) data (balises)\nDeuxième ligne'.encode() in data
     assert 'Statistiques'.encode() in data and b'Done' in data and b'WIP' in data
     assert b'manual' not in data.lower() and b'\r\n' in data
    elif extension=='pdf':
@@ -286,6 +340,7 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
     assert 'manual' not in text.lower()
    print(label+' créé depuis la fenêtre Tauri et contenu vérifié.')
    time.sleep(.3)
+  subprocess.run(['wmctrl','-ir',window,'-e','0,-1,-1,1200,800'],check=True)
   menu('Configuration','Options avancées')
   click('Supprimer le tag')
   click('Confirmer')
@@ -296,6 +351,9 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   assert json.loads(project.read_text())['journalTags']['assignments']['commit:'+sha] is None
   menu('Fichier','Exporter','En CSV')
   wait_for(lambda:any('Le filtre de tag est indisponible' in accessible_label(n) for n in walk(app())))
+  click('Exporter…')
+  assert native_dialog('Exporter le journal en CSV') is None
+  click('Annuler')
   print('Suppression confirmée, retour à Sans tag et blocage du filtre obsolète vérifiés.')
   menu('Fichier','Imprimer')
   native=wait_for(lambda:native_dialog('Print') or native_dialog('Imprimer'))
@@ -303,13 +361,7 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   assert cancel.get_action_iface().do_action(0)
   print('Dialogue d’impression système vérifié et annulé sans impression physique.')
   time.sleep(.3)
-  def pointer_click(name):
-   target=wait_for(lambda:find('button',name))
-   Atspi.Component.scroll_to(target,Atspi.ScrollType.ANYWHERE);time.sleep(.2)
-   rect=Atspi.Component.get_extents(target,Atspi.CoordType.SCREEN)
-   xdo.xdo_move_mouse(xd,rect.x+rect.width//2,rect.y+rect.height//2,0);xdo.xdo_click_window(xd,0,1)
-  edits=[n for n in walk(app()) if n.get_role_name()=='button' and n.get_name()=='Modifier']
-  edits[0].get_action_iface().do_action(0)
+  assert wait_for(lambda:entry_editor('feat: manual')).get_action_iface().do_action(0)
   pointer_click('Supprimer l’entrée manuelle');click('Confirmer')
   wait_for(lambda:not json.loads(project.read_text())['exceptions'])
   click('Modifier');pointer_click('Exclure le commit');click('Confirmer')
@@ -323,11 +375,11 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   subprocess.run(['wmctrl','-ia',window],check=True)
   git('remote','add','gitlab','https://gitlab.com/example/gui-fixture.git')
   git('update-ref','refs/remotes/gitlab/main','HEAD')
-  menu('Fichier','Nouveau projet')
+  menu('Fichier','Nouveau projet…')
   set_field('Nom du projet','Nouveau test')
   set_field('Auteur(s) Git (virgule ou point-virgule)','Test')
   set_field('URL du dépôt Git (facultative)','https://gitlab.com/example/gui-fixture.git')
-  click('Enregistrer')
+  click('Créer…')
   native=wait_for(lambda:native_dialog('Projet RGitJournal'))
   def accessible_text(n):
    try:
@@ -343,7 +395,7 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   assert json.loads(new_project.read_text())['repoUrl']=='https://gitlab.com/example/gui-fixture'
   wait_for(lambda:any(n.get_name()=='Voir le commit sur GitLab' for n in walk(app())))
   print('Création du projet et lien GitLab pour le commit local validés.')
-  time.sleep(.3);menu('Fichier','Ouvrir un projet')
+  time.sleep(.3);menu('Fichier','Ouvrir un projet…')
   native=wait_for(lambda:native_dialog('Projet RGitJournal'))
   item=wait_for(lambda:next((n for n in walk(native) if n.get_name()=='essai.gitj'),None))
   rect=Atspi.Component.get_extents(item,Atspi.CoordType.SCREEN)
@@ -352,6 +404,15 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   wait_for(lambda:json.loads(preferences.read_text()).get('lastOpenedFile')==str(project))
   print('Ouverture d’un projet existant via le dialogue natif validée.')
 
+  proc.terminate();proc.wait(timeout=5)
+  fresh_env={**env,'XDG_CONFIG_HOME':str(d/'welcome-config'),'XDG_DATA_HOME':str(d/'welcome-data')}
+  proc=subprocess.Popen([str(executable)],env=fresh_env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+  click('Créer un journal…')
+  wait_for(lambda:find('heading','Nouveau projet'))
+  click('Annuler')
+  click('Ouvrir un journal…')
+  wait_for(lambda:native_dialog('Projet RGitJournal'))
+  print('Les deux actions de l’écran d’accueil ouvrent le parcours prévu.')
 
   xdo.xdo_free.argtypes=[ctypes.c_void_p];xdo.xdo_free(xd)
 

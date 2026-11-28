@@ -47,28 +47,49 @@ async function run(fn) {
     busy = false;
   }
 }
-function dialog(title, fields, submit, label = "Enregistrer") {
-  $("modal").classList.remove("stats-dialog");
-  $("dialog-title").textContent = title;
+function dialog(
+  title,
+  fields,
+  submit,
+  { label = "Enregistrer", focusTitle = false, wide = false, context } = {},
+) {
+  const modal = $("modal");
+  const heading = $("dialog-title");
+  modal.classList.toggle("stats-dialog", wide);
+  heading.textContent = title;
+  heading.toggleAttribute("autofocus", focusTitle);
   $("fields").oninput = null;
   $("fields").replaceChildren(...fields);
+  $("fields").scrollTop = 0;
+  $("dialog-context").replaceChildren(...(context ? [context] : []));
+  $("dialog-context").hidden = !context;
   $("form-error").textContent = "";
+  const cancel = $("cancel");
+  cancel.textContent = submit ? "Annuler" : "Fermer";
   $("submit").textContent = label;
   $("submit").hidden = !submit;
+  $("submit").disabled = false;
   $("submit").formNoValidate = false;
   $("form").onsubmit = async (event) => {
     event.preventDefault();
+    if (!submit || $("submit").disabled) return;
     $("submit").disabled = true;
+    cancel.disabled = true;
+    $("form-error").textContent = "";
     try {
-      if (submit) await submit(new FormData($("form")));
-      $("modal").close();
+      if ((await submit(new FormData($("form")))) !== false) modal.close();
     } catch (e) {
       $("form-error").textContent = String(e);
     } finally {
       $("submit").disabled = false;
+      cancel.disabled = false;
     }
   };
-  $("modal").showModal();
+  modal.oncancel = (event) => {
+    if (cancel.disabled) event.preventDefault();
+  };
+  modal.showModal();
+  if (focusTitle) heading.focus({ preventScroll: true });
 }
 function field(label, name, value = "", type = "text", options) {
   const wrapper = node("label", label);
@@ -316,7 +337,6 @@ function confirmAction(message) {
 }
 function link(url, label) {
   const a = node("a", label, { href: "#" });
-  a.dataset.url = url;
   a.onclick = (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -390,11 +410,12 @@ function barChart(title, caption, items, format) {
     });
     bar.style.width = `${(Math.abs(item.value) / max) * (signed ? 50 : 100)}%`;
     track.append(bar);
+    const value = format(item.value);
     const content = item.activate
       ? node("button", undefined, {
           type: "button",
           class: "chart-trigger",
-          "aria-label": item.label,
+          "aria-label": `${item.label}, ${value}, afficher les entrées`,
         })
       : row;
     if (item.activate) {
@@ -404,31 +425,79 @@ function barChart(title, caption, items, format) {
     content.append(
       node("span", item.label, { class: "chart-label" }),
       track,
-      node("span", format(item.value), { class: "chart-value" }),
+      node("span", value, { class: "chart-value" }),
     );
     list.append(row);
   }
   figure.append(list);
   return figure;
 }
+const markupLabel = "(balises)";
+
+function journalCellContent(entry, column) {
+  const value = formatCell(entry, column);
+  return column.field === "description"
+    ? condenseDescription(value, entry.source)
+    : { value };
+}
+
+function entryDetails(entry, columns) {
+  const details = node("dl", undefined, { class: "entry-details" });
+  for (const column of columns) {
+    const value = formatCell(entry, column);
+    details.append(
+      node("dt", column.label),
+      node("dd", value === "" ? "—" : value),
+    );
+  }
+  dialog("Détail de l’entrée", [details], null, { focusTitle: true });
+}
+
+function journalTotal(label, columnCount, className) {
+  const row = node("tr", undefined, { class: `total ${className}` });
+  row.append(
+    node("td", label, { class: "journal-wide", colspan: columnCount }),
+    node("td", label, { class: "journal-compact", colspan: "2" }),
+  );
+  return row;
+}
+
 function render() {
   $("title").textContent = project
-    ? `Journal de travail — ${project.projectName}`
+    ? project.projectName || "Journal de travail"
     : "Journal de travail";
   $("subtitle").textContent = project
     ? `${Array.isArray(project.me) ? project.me.join(" / ") : project.me}${project.journalStartDate ? " — Depuis le " + new Date(project.journalStartDate).toLocaleDateString("fr-CH") : ""}`
     : "Ouvrez ou créez un projet .gitj dans votre dépôt Git, à la racine ou dans un sous-dossier.";
   for (const id of ["title", "subtitle"]) $(id).title = $(id).textContent;
   $("add").hidden = !project;
+  $("welcome-actions").hidden = !!project;
+  $("journal-stats").disabled = !project;
   $("journal").replaceChildren();
   journalRows.clear();
   if (!project) return;
+  if (!entries.length) {
+    $("journal").append(
+      node(
+        "p",
+        "Aucune entrée dans ce journal. Ajoutez une entrée ou actualisez après un commit.",
+        { class: "journal-empty" },
+      ),
+    );
+    return;
+  }
   const columns = journalColumns();
+  const essential = ["name", "date", "duration", "status"].flatMap((key) => {
+    const column = columns.find((column) => column.source === key);
+    return column ? [column] : [];
+  });
   const table = node("table"),
     head = node("thead"),
     hr = node("tr"),
     body = node("tbody");
-  for (const c of columns) hr.append(node("th", c.label, { scope: "col" }));
+  hr.append(node("th", "Entrée", { class: "journal-compact", scope: "col" }));
+  for (const c of columns)
+    hr.append(node("th", c.label, { class: "journal-wide", scope: "col" }));
   hr.append(node("th", "Actions", { class: "row-actions" }));
   head.append(hr);
   table.append(head, body);
@@ -438,84 +507,106 @@ function render() {
       row.dataset.date = entry.date;
       if (!entry.commentId) {
         row.className = "editable";
-        row.tabIndex = 0;
         row.onclick = () => edit(entry);
-        row.onkeydown = (e) => {
-          if (e.key === "Enter" && e.target === row) edit(entry);
-        };
       }
+      const summary = node("td", undefined, { class: "journal-compact" });
+      const metadata = node("div", undefined, { class: "entry-metadata" });
+      for (const column of essential) {
+        const value = formatCell(entry, column);
+        if (value === "") continue;
+        if (column.source === "name") summary.append(node("strong", value));
+        else metadata.append(node("span", value));
+      }
+      if (!summary.childElementCount)
+        summary.append(node("strong", entry.name || "Entrée sans titre"));
+      summary.append(metadata);
+      row.append(summary);
       for (const column of columns) {
-        const cell = node("td");
-        if (["date", "duration", "name", "description"].includes(column.source))
+        const cell = node("td", undefined, { class: "journal-wide" });
+        const content = journalCellContent(entry, column);
+        if (
+          [
+            "date",
+            "duration",
+            "name",
+            "description",
+            "journalTagLabel",
+          ].includes(column.source)
+        )
           cell.classList.add(`cell-${column.source}`);
         if (column.field === "description") {
-          const condensed = condenseDescription(
-            formatCell(entry, column),
-            entry.source,
-          );
-          condensed.lines.forEach((segments, i) => {
+          content.lines.forEach((segments, i) => {
             if (i) cell.append(node("br"));
             segments.forEach((s, j) => {
               if (j) cell.append(document.createTextNode(" "));
               cell.append(
                 s.tags
-                  ? node("em", "(balises)")
+                  ? node("em", markupLabel)
                   : document.createTextNode(s.text),
               );
             });
           });
 
-          if (condensed.more) {
+          if (content.more) {
             cell.append(
               node("br"),
               entry.url
-                ? link(entry.url, condensed.more)
-                : node("em", condensed.more),
+                ? link(entry.url, content.more)
+                : node("em", content.more),
             );
           }
         } else if (column.format === "badge")
           cell.append(
-            node("span", formatCell(entry, column), {
+            node("span", content.value, {
               class: `badge ${column.source === "status" && /^(done|wip)$/i.test(entry.status ?? "") ? `badge-${entry.status.toLowerCase()}` : ""}`,
             }),
           );
-        else cell.textContent = formatCell(entry, column);
+        else cell.textContent = content.value;
         row.append(cell);
       }
       const actions = node("td", undefined, { class: "row-actions" });
+      const controls = node("div", undefined, { class: "row-controls" });
       if (!entry.commentId) {
-        const b = node("button", "Modifier");
+        const b = node("button", "Modifier", { type: "button" });
         b.onclick = (e) => {
           e.stopPropagation();
           edit(entry);
         };
-        actions.append(b);
+        controls.append(b);
       }
-      if (entry.url) actions.append(commitLink(entry));
-      else if (entry.source === "commit") actions.append(localCommitButton());
+      const details = node("button", "Détails", {
+        class: "compact-details",
+        type: "button",
+      });
+      details.onclick = (event) => {
+        event.stopPropagation();
+        entryDetails(entry, columns);
+      };
+      controls.append(details);
+      if (entry.url) controls.append(commitLink(entry));
+      else if (entry.source === "commit") controls.append(localCommitButton());
 
+      actions.append(controls);
       row.append(actions);
       body.append(row);
       journalRows.set(entry, row);
     }
-    const row = node("tr", undefined, { class: "total day-total" });
-    row.append(
-      node(
-        "td",
+    body.append(
+      journalTotal(
         `${new Date(group.day).toLocaleDateString("fr-FR", { weekday: "long", day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" })} — ${Math.floor(group.minutes / 60)}h ${group.minutes % 60}m`,
-        { colspan: String(columns.length + 1) },
+        columns.length + 1,
+        "day-total",
       ),
     );
-    body.append(row);
   }
-  const total = entries.reduce((n, e) => n + Number(e.duration || 0), 0),
-    row = node("tr", undefined, { class: "total project-total" });
-  row.append(
-    node("td", `Total du projet : ${Math.floor(total / 60)}h ${total % 60}m`, {
-      colspan: String(columns.length + 1),
-    }),
+  const total = entries.reduce((n, e) => n + Number(e.duration || 0), 0);
+  body.append(
+    journalTotal(
+      `Total du projet : ${Math.floor(total / 60)}h ${total % 60}m`,
+      columns.length + 1,
+      "project-total",
+    ),
   );
-  body.append(row);
   $("journal").append(table);
 }
 async function refresh() {
@@ -720,7 +811,45 @@ function setTheme(theme) {
 systemTheme.addEventListener("change", applyTheme);
 applyTheme();
 
+async function showPreferences(includeAppearance) {
+  const prefs = await invoke("preferences");
+  const fields = [];
+  if (includeAppearance) {
+    const appearance = node("label", "Apparence");
+    const select = node("select", undefined, { name: "theme" });
+    for (const [value, label] of Object.entries(themes))
+      select.append(node("option", label, { value }));
+    select.value = selectedTheme;
+    appearance.append(select);
+    fields.push(appearance);
+  }
+  fields.push(
+    field(
+      "Jeton GitHub (vide pour utiliser GH_TOKEN / GITHUB_TOKEN / gh)",
+      "githubToken",
+      prefs.githubToken ?? "",
+      "password",
+    ),
+  );
+  dialog(
+    includeAppearance ? "Réglages de RGitJournal" : "Jeton GitHub",
+    fields,
+    async (form) => {
+      const token = form.get("githubToken");
+      await invoke("set_preferences", { token });
+      if (token !== (prefs.githubToken ?? "")) {
+        await refresh();
+      }
+      const theme = form.get("theme");
+      if (theme && theme !== selectedTheme) setTheme(theme);
+    },
+  );
+}
+
 const actions = {
+  add: () => {
+    if (project) edit();
+  },
   "theme-light": () => setTheme("light"),
   "theme-dark": () => setTheme("dark"),
   "theme-system": () => setTheme("system"),
@@ -753,6 +882,7 @@ const actions = {
         config.tagsEnabled = form.has("tagsEnabled");
         await accept(await invoke("create_project", { config }));
       },
+      { label: "Créer…" },
     );
   },
   open: async () => accept(await invoke("open_project")),
@@ -782,38 +912,25 @@ const actions = {
       },
     );
   },
-  "configure-export": configureExport,
+  "configure-export": () => configureExport(),
   "configure-advanced": configureAdvanced,
-  preferences: async () => {
-    const prefs = await invoke("preferences");
-    dialog(
-      "Token GitHub",
-      [
-        field(
-          "Token GitHub (vide pour utiliser GH_TOKEN / GITHUB_TOKEN / gh)",
-          "githubToken",
-          prefs.githubToken ?? "",
-          "password",
-        ),
-      ],
-      async (form) => {
-        await invoke("set_preferences", { token: form.get("githubToken") });
-        await refresh();
-      },
-    );
-  },
-  csv: () => exportJournal("csv"),
-  markdown: () => exportJournal("md"),
-  pdf: () => exportJournal("pdf"),
+  preferences: () => showPreferences(true),
+  "github-token": () => showPreferences(false),
+  csv: () => configureExport("csv"),
+  markdown: () => configureExport("md"),
+  pdf: () => configureExport("pdf"),
   print: () => {
     if (project) window.print();
   },
-  stats: showStatistics,
+  stats: () => {
+    if (project) showStatistics();
+  },
   help: () =>
     dialog(
       "Aide RGitJournal",
       [$("help-content").content.cloneNode(true)],
       null,
+      { focusTitle: true },
     ),
 };
 const statisticsDate = new Intl.DateTimeFormat("fr-CH", {
@@ -1016,14 +1133,15 @@ function showStatistics() {
     content.append(charts, breakdown, pending);
   }
   controls.oninput = update;
-  dialog("Statistiques", [controls, dates, content, details], null);
-  $("modal").classList.add("stats-dialog");
+  dialog("Statistiques", [controls, dates, content, details], null, {
+    wide: true,
+  });
   update();
 }
 
 function exportColumns() {
   const occurrences = new Map();
-  return journalColumns().map((column, index) => {
+  return journalColumns().map((column) => {
     const key = JSON.stringify([
       column.source,
       column.label,
@@ -1033,7 +1151,7 @@ function exportColumns() {
     ]);
     const occurrence = occurrences.get(key) ?? 0;
     occurrences.set(key, occurrence + 1);
-    return { ...column, index, key: JSON.stringify([key, occurrence]) };
+    return { ...column, key: JSON.stringify([key, occurrence]) };
   });
 }
 
@@ -1052,7 +1170,9 @@ function unavailableTagFilter(filter) {
   );
 }
 
-function configureExport() {
+const exportLabels = { md: "Markdown", csv: "CSV", pdf: "PDF" };
+
+function configureExport(format) {
   if (!project)
     throw new Error("Ouvrez un projet pour configurer ses exports.");
   const configuredProject = project;
@@ -1093,6 +1213,14 @@ function configureExport() {
     group.append(node("legend", title), ...fields);
     return group;
   }
+  function formatOptions(extension, ...fields) {
+    const options = section(
+      `Options ${exportLabels[extension]} (.${extension})`,
+      ...fields,
+    );
+    options.hidden = !!format && format !== extension;
+    return options;
+  }
   const date = choice(
     "Période (UTC)",
     "period",
@@ -1112,29 +1240,64 @@ function configureExport() {
   );
   const start = field("Du (inclus)", "start", saved.start, "date");
   const end = field("Au (inclus)", "end", saved.end, "date");
+  const tags = tagSettings();
+  const unavailableTag = unavailableTagFilter(saved.journalTag);
+  const tag =
+    tags.enabled || unavailableTag
+      ? choice(
+          "Tags",
+          "journalTag",
+          [
+            ["", "Tous les tags"],
+            ...(tags.enabled
+              ? [
+                  ["@none", "Sans tag"],
+                  ...tags.definitions.map(({ id, name }) => [id, name]),
+                ]
+              : []),
+            ...(unavailableTag
+              ? [[saved.journalTag, "Tag enregistré indisponible"]]
+              : []),
+          ],
+          "",
+        )
+      : null;
   const preview = node("p", "", { role: "status", class: "export-preview" });
   function updatePreview() {
     const period = date.querySelector("select").value;
     reference.hidden = !["week", "month"].includes(period);
     start.hidden = end.hidden = period !== "range";
     const values = Object.fromEntries(new FormData($("form")));
+    if (unavailableTagFilter(values.journalTag)) {
+      preview.textContent =
+        "Le filtre de tag est indisponible. Choisissez un autre filtre de tag.";
+      return;
+    }
     try {
       const range = exportPeriod(values);
       const count = exportEntries(entries, values).length;
       const dates = range.start
         ? ` · Du ${range.start} au ${range.end} (UTC)`
         : "";
-      preview.textContent = `${count} entrée(s) à exporter${dates}`;
+      const parts = [`${count} entrée(s) à exporter${dates}`];
+      for (const name of ["author", "status", "source", "journalTag"]) {
+        if (!values[name]) continue;
+        const selected = $("form").elements.namedItem(name).selectedOptions[0];
+        parts.push(selected.textContent);
+      }
+      preview.textContent = parts.join(" · ");
     } catch (error) {
       preview.textContent = error.message;
     }
   }
   dialog(
-    "Structure Export",
+    format ? `Exporter en ${exportLabels[format]}` : "Structure Export",
     [
       node(
         "p",
-        "Ces réglages s’appliquent aux commandes de Fichier → Exporter.",
+        format
+          ? "Les changements ci-dessous s’appliquent à cet export."
+          : "Ces réglages s’appliquent aux commandes de Fichier → Exporter.",
       ),
       section(
         "Filtres",
@@ -1170,32 +1333,7 @@ function configureExport() {
           ],
           "",
         ),
-        ...(tagSettings().enabled
-          ? [
-              choice(
-                "Tags",
-                "journalTag",
-                [
-                  ["", "Tous les tags"],
-                  ["@none", "Sans tag"],
-                  ...tagSettings().definitions.map(({ id, name }) => [
-                    id,
-                    name,
-                  ]),
-                ],
-                "",
-              ),
-            ]
-          : []),
-        ...(unavailableTagFilter(saved.journalTag)
-          ? [
-              node(
-                "p",
-                "Le filtre de tag enregistré est indisponible. Vérifiez la sélection et enregistrez pour réactiver l’export.",
-              ),
-            ]
-          : []),
-        preview,
+        ...(tag ? [tag] : []),
       ),
       section(
         "Contenu",
@@ -1208,8 +1346,8 @@ function configureExport() {
           saved.statistics === true,
         ),
       ),
-      section(
-        "Markdown (.md)",
+      formatOptions(
+        "md",
         checkbox(
           "Afficher le titre du projet",
           "heading",
@@ -1221,8 +1359,8 @@ function configureExport() {
           saved.sourceLinks === true,
         ),
       ),
-      section(
-        "CSV (.csv)",
+      formatOptions(
+        "csv",
         choice(
           "Séparateur",
           "separator",
@@ -1235,8 +1373,8 @@ function configureExport() {
         ),
         checkbox("Inclure la marque UTF-8 (BOM)", "bom", saved.bom !== false),
       ),
-      section(
-        "PDF (.pdf)",
+      formatOptions(
+        "pdf",
         choice(
           "Orientation A4",
           "orientation",
@@ -1291,11 +1429,17 @@ function configureExport() {
         options[name] = form.has(name);
       if (project !== configuredProject)
         throw new Error("Le projet ouvert a changé.");
+      if (unavailableTagFilter(options.journalTag))
+        throw new Error(
+          "Le filtre de tag est indisponible. Choisissez un autre filtre de tag.",
+        );
+      if (format) return exportJournal(format, options);
       project = await invoke("configure_project", {
         project: { ...project, exportOptions: options },
       });
       status("Structure d’export enregistrée.");
     },
+    { context: preview, label: format ? "Exporter…" : "Enregistrer" },
   );
   $("fields").oninput = updatePreview;
   updatePreview();
@@ -1304,9 +1448,7 @@ function configureExport() {
 function exportReport(format, options, included) {
   const columns = selectedColumns(exportColumns(), options.columns);
   if (!columns.length)
-    throw new Error(
-      "Choisissez des colonnes dans Configuration → Structure Export.",
-    );
+    throw new Error("Choisissez les colonnes à inclure dans l’export.");
   const sourceLinks = format === "md" && options.sourceLinks === true;
   const headers = columns.map((column) => column.label);
   if (sourceLinks) headers.push("Lien source");
@@ -1318,12 +1460,24 @@ function exportReport(format, options, included) {
   }
   for (const group of groupEntries(included)) {
     for (const entry of group.entries) {
-      const rendered = journalRows.get(entry);
-      const cells = columns.map(({ index }) => rendered.cells[index]);
-      const values = cells.map((cell) => cell.innerText.trim());
-      const urls = cells.map(
-        (cell) => cell.querySelector("a[data-url]")?.dataset.url,
-      );
+      const values = [];
+      const urls = [];
+      for (const column of columns) {
+        const content = journalCellContent(entry, column);
+        if (column.field === "description") {
+          const lines = content.lines.map((segments) =>
+            segments
+              .map((segment) => (segment.tags ? markupLabel : segment.text))
+              .join(" "),
+          );
+          if (content.more) lines.push(content.more);
+          values.push(lines.join("\n").trim());
+          urls.push(content.more ? entry.url : undefined);
+        } else {
+          values.push(content.value.trim());
+          urls.push(undefined);
+        }
+      }
       if (sourceLinks) {
         values.push(entry.url ? "Voir la source" : "");
         urls.push(entry.url);
@@ -1394,17 +1548,11 @@ function exportReport(format, options, included) {
   };
 }
 
-async function exportJournal(format) {
-  if (!project) return;
-  const options = project.exportOptions ?? {};
-  if (unavailableTagFilter(options.journalTag))
-    throw new Error(
-      "Le filtre de tag est indisponible. Vérifiez et enregistrez Configuration → Structure Export.",
-    );
+async function exportJournal(format, options) {
   const included = exportEntries(entries, options);
   if (entries.length && !included.length)
     throw new Error(
-      "Aucune entrée ne correspond. Vérifiez Configuration → Structure Export.",
+      "Aucune entrée ne correspond. Modifiez les filtres pour poursuivre.",
     );
   const table = exportReport(format, options, included);
   const title = project.projectName;
@@ -1423,13 +1571,13 @@ async function exportJournal(format) {
     });
   }
   const path = await invoke("export_file", { format, content, table, title });
-  if (path)
-    status(
-      `${format === "md" ? "Markdown" : format.toUpperCase()} exporté : ${path}`,
-    );
+  if (path) status(`${exportLabels[format]} exporté : ${path}`);
+  return !!path;
 }
 $("cancel").onclick = () => $("modal").close();
-$("add").onclick = () => edit();
+$("add").onclick = actions.add;
+$("welcome-open").onclick = () => run(actions.open);
+$("welcome-new").onclick = () => run(actions.new);
 $("journal-stats").onclick = () => run(actions.stats);
 $("journal-help").onclick = () => run(actions.help);
 let zoom = 1;
@@ -1443,7 +1591,7 @@ document.addEventListener("keydown", (event) => {
     r: "refresh",
     e: event.shiftKey ? "csv" : "pdf",
     p: "print",
-    ",": "preferences",
+    ",": event.metaKey ? "preferences" : "github-token",
   }[key];
   if (action) {
     event.preventDefault();
@@ -1454,7 +1602,7 @@ document.addEventListener("keydown", (event) => {
       key === "0"
         ? 1
         : Math.max(0.5, Math.min(2, zoom + (key === "-" ? -0.1 : 0.1)));
-    document.body.style.zoom = zoom;
+    document.documentElement.style.fontSize = `${Math.round(zoom * 100)}%`;
   }
 });
 window.__TAURI__.event.listen("menu-action", (event) => {
