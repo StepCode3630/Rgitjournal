@@ -137,11 +137,11 @@ dépendances du DEB, utiliser une base compatible ou compiler sur la cible.
 Dans les fichiers de la release, choisir celui qui se termine par le suffixe
 correspondant à votre système.
 
-| Système | Fichier | Lancement |
-| --- | --- | --- |
-| Windows x64 | `windows-x64-portable.exe` | Ouvrir directement le fichier. Git et le runtime WebView2 doivent être installés. |
-| Linux x64 | `linux-x64-portable.tar.gz` | Extraire l’archive, puis lancer `./gitjournal-desktop` dans le dossier d’extraction. Git, GTK 3 et WebKitGTK 4.1 doivent être disponibles. |
-| macOS Apple Silicon | `macos-arm64-portable.zip` | Extraire l’archive, puis ouvrir `RGitJournal.app` depuis le Finder. Les instructions d’autorisation macOS ci-dessus s’appliquent aussi à cette version. |
+| Système             | Fichier                     | Lancement                                                                                                                                               |
+| ------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Windows x64         | `windows-x64-portable.exe`  | Ouvrir directement le fichier. Git et le runtime WebView2 doivent être installés.                                                                       |
+| Linux x64           | `linux-x64-portable.tar.gz` | Extraire l’archive, puis lancer `./gitjournal-desktop` dans le dossier d’extraction. Git, GTK 3 et WebKitGTK 4.1 doivent être disponibles.              |
+| macOS Apple Silicon | `macos-arm64-portable.zip`  | Extraire l’archive, puis ouvrir `RGitJournal.app` depuis le Finder. Les instructions d’autorisation macOS ci-dessus s’appliquent aussi à cette version. |
 
 Ces versions utilisent le dossier de préférences habituel de l’application.
 
@@ -585,18 +585,18 @@ node src/cli.js --help
 
 ## Raccourcis clavier
 
-| Raccourci                                       | Action                  |
-| ----------------------------------------------- | ----------------------- |
-| `Cmd/Ctrl + N`                                  | Nouveau projet          |
-| `Cmd/Ctrl + O`                                  | Ouvrir un projet        |
-| `Cmd/Ctrl + S`                                  | Enregistrer             |
-| `Cmd/Ctrl + E`                                  | Exporter en PDF         |
-| `Cmd/Ctrl + Shift + E`                          | Exporter en CSV         |
-| `Cmd/Ctrl + P`                                  | Imprimer                |
-| `Cmd/Ctrl + R`                                  | Actualiser              |
-| `F11` (Windows/Linux), `Ctrl + Cmd + F` (macOS) | Basculer le plein écran |
-| `Cmd + ,` (macOS), `Ctrl + ,` (Windows/Linux)    | Réglages de l’app / jeton GitHub |
-| `Cmd/Ctrl + +/-`                                | Zoom                    |
+| Raccourci                                       | Action                           |
+| ----------------------------------------------- | -------------------------------- |
+| `Cmd/Ctrl + N`                                  | Nouveau projet                   |
+| `Cmd/Ctrl + O`                                  | Ouvrir un projet                 |
+| `Cmd/Ctrl + S`                                  | Enregistrer                      |
+| `Cmd/Ctrl + E`                                  | Exporter en PDF                  |
+| `Cmd/Ctrl + Shift + E`                          | Exporter en CSV                  |
+| `Cmd/Ctrl + P`                                  | Imprimer                         |
+| `Cmd/Ctrl + R`                                  | Actualiser                       |
+| `F11` (Windows/Linux), `Ctrl + Cmd + F` (macOS) | Basculer le plein écran          |
+| `Cmd + ,` (macOS), `Ctrl + ,` (Windows/Linux)   | Réglages de l’app / jeton GitHub |
+| `Cmd/Ctrl + +/-`                                | Zoom                             |
 
 ## Versionner vos projets
 
@@ -630,10 +630,10 @@ l’essai graphique Fedora et la régénération des icônes.
    ```bash
    pnpm desktop:prepare
    cargo check --manifest-path src-tauri/Cargo.toml
-   python3 scripts/check-release-version.py v1.0.1
+   python3 scripts/check-release-version.py vX.Y.Z
    ```
 
-   Remplacer `v1.0.1` par le tag prévu. Le vérificateur utilise Python 3.11 ou
+   Remplacer `vX.Y.Z` par le tag prévu. Le vérificateur utilise Python 3.11 ou
    plus récent et indique les fichiers à corriger si les versions divergent.
 
 3. Exécuter les tests, versionner les changements et s’assurer que le commit de
@@ -641,8 +641,8 @@ l’essai graphique Fedora et la régénération des icônes.
    commit et pousser ce tag.
 
    ```bash
-   git tag -a v1.0.1 -m "Résumé des changements de RGitJournal 1.0.1"
-   git push origin v1.0.1
+   git tag -a vX.Y.Z -m "Résumé des changements de RGitJournal X.Y.Z"
+   git push origin vX.Y.Z
    ```
 
 Les tags stables au format `vX.Y.Z` déclenchent les tests et les compilations
@@ -659,7 +659,7 @@ des sources. [Workflow de publication](.github/workflows/release.yml)
 Cette commande prévisualise les notes d’un tag local depuis la racine du dépôt.
 
 ```bash
-python3 scripts/release-notes.py v1.0.1 https://github.com/StepCode3630/Rgitjournal
+python3 scripts/release-notes.py vX.Y.Z https://github.com/StepCode3630/Rgitjournal
 ```
 
 En cas d’échec, consulter le job concerné dans **Actions**. Relancer le workflow
