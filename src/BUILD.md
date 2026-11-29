@@ -165,6 +165,6 @@ Le frontend conserve la sémantique JavaScript des regex et partage le filtre de
 avec le moteur CLI lors de la préparation des ressources.
 
 La version du produit figure dans `package.json`, `src-tauri/Cargo.toml` et
-`src-tauri/tauri.conf.json` et le pied de page de `desktop/index.html` : les mettre à jour ensemble. `src/version.js` lit `package.json`
+`src-tauri/tauri.conf.json`. Ces fichiers sont mis à jour ensemble. `src/version.js` lit `package.json`
 pour la CLI. Les deux `Cargo.lock` et `pnpm-lock.yaml` sont versionnés ; pnpm est le
 gestionnaire JavaScript retenu.

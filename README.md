@@ -622,8 +622,8 @@ l’essai graphique Fedora et la régénération des icônes.
 ## Préparer et publier une version
 
 1. Choisir `X.Y.Z` et mettre à jour la version dans `package.json`,
-   `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` et le pied de page de
-   `desktop/index.html`. Le moteur `gitjournal-core` a sa propre version.
+   `src-tauri/tauri.conf.json` et `src-tauri/Cargo.toml`. Le moteur
+   `gitjournal-core` a sa propre version.
 2. Préparer les ressources et laisser Cargo mettre à jour l’entrée
    `gitjournal-desktop` de `src-tauri/Cargo.lock`.
 
@@ -649,8 +649,18 @@ Les tags stables au format `vX.Y.Z` déclenchent les tests et les compilations
 Windows x64, Linux x64 et macOS Apple Silicon si les versions concordent.
 Le workflow réunit les cinq installateurs et les trois versions portables
 avant de publier la release.
-Le message du tag annoté sert de notes de version. GitHub ajoute les deux
-archives des sources. [Workflow de publication](.github/workflows/release.yml)
+Les notes de la release reprennent le message du tag annoté, suivi des commits
+ajoutés depuis le précédent tag stable de la même lignée. Chaque entrée pointe
+vers son commit sur GitHub. La liste inclut les commits effectués directement
+sur la branche. Lorsqu’aucun tag précédent ne correspond, elle couvre
+l’historique accessible depuis le nouveau tag. GitHub ajoute les deux archives
+des sources. [Workflow de publication](.github/workflows/release.yml)
+
+Cette commande prévisualise les notes d’un tag local depuis la racine du dépôt.
+
+```bash
+python3 scripts/release-notes.py v1.0.1 https://github.com/StepCode3630/Rgitjournal
+```
 
 En cas d’échec, consulter le job concerné dans **Actions**. Relancer le workflow
 si l’échec est temporaire. Si le commit doit être corrigé, préparer une nouvelle

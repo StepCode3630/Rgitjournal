@@ -19,10 +19,6 @@ def main():
     def read(filename):
         return (root / filename).read_text(encoding="utf-8")
 
-    footer = re.search(
-        r'<p class="version">\s*RGitJournal\s+([^<\s]+)\s*</p>',
-        read("desktop/index.html"),
-    )
     lock = tomllib.loads(read("src-tauri/Cargo.lock"))
     versions = {
         "package.json": json.loads(read("package.json")).get("version"),
@@ -32,7 +28,6 @@ def main():
             (pkg["version"] for pkg in lock["package"] if pkg["name"] == "gitjournal-desktop"),
             None,
         ),
-        "desktop/index.html (pied de page)": footer[1] if footer else None,
     }
     expected = tag[1:]
     mismatches = [
