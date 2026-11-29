@@ -71,13 +71,16 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   def accessible_label(n):
    try:return n.get_name() or (Atspi.Text.get_text(n,0,-1) if n.get_text_iface() else '')
    except Exception:return ''
+  def entry_row(n):
+   row=n.get_parent()
+   while row and row.get_role_name() not in ['table row','row','table']:
+    row=row.get_parent()
+   return row if row and row.get_role_name()!='table' else None
   def entry_editor(task):
    for editor in walk(app()):
     if editor.get_role_name()!='button' or editor.get_name()!='Modifier':continue
-    row=editor.get_parent()
-    while row and row.get_role_name() not in ['table row','row','table']:
-     row=row.get_parent()
-    if row and row.get_role_name()!='table' and any(task in accessible_label(n).lower() for n in walk(row)):
+    row=entry_row(editor)
+    if row and any(task in accessible_label(n).lower() for n in walk(row)):
      return editor
   # The welcome flow already opened the entry editor. Close it to test the local icon.
   click('Annuler')
@@ -172,6 +175,14 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   add_button=wait_for(lambda:find('button','+ Ajouter une entrée'))
   def bounds(node):
    return Atspi.Component.get_extents(node,Atspi.CoordType.SCREEN)
+  def assert_editor_alignment():
+   published=wait_for(lambda:entry_editor('tâche vérifiée'))
+   manual=wait_for(lambda:entry_editor('feat: manual'))
+   assert abs(bounds(published).x-bounds(manual).x)<=1
+   published_offset=bounds(published).y-bounds(entry_row(published)).y
+   manual_offset=bounds(manual).y-bounds(entry_row(manual)).y
+   assert abs(published_offset-manual_offset)<=1
+  assert_editor_alignment()
   table_rect,add_rect,stats_rect,help_rect=map(bounds,(table,add_button,stats_button,help_button))
   assert max(add_rect.y+add_rect.height,stats_rect.y+stats_rect.height,help_rect.y+help_rect.height)<=table_rect.y
   assert add_rect.x+add_rect.width<=stats_rect.x
@@ -183,6 +194,8 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   heading=wait_for(lambda:next((n for n in walk(app()) if n.get_role_name()=='column header'
    and n.get_text_iface() and Atspi.Text.get_text(n,0,-1)=='Entrée'),None))
   wait_for(lambda:bounds(heading).width>0 and bounds(help_button).x < help_rect.x)
+  assert_editor_alignment()
+  print('Boutons Modifier alignés avec et sans lien, en vue normale et compacte.')
   xdo.xdo_send_keysequence_window(xd,0,b'ctrl+plus',12000)
   time.sleep(.2)
   fixed_positions=[bounds(n).y for n in (add_button, stats_button, help_button, heading)]

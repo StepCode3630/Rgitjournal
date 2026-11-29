@@ -363,10 +363,17 @@ tbody tr[data-date]:nth-child(even) {
 }
 
 .row-controls {
-  display: flex;
+  --host-link-size: 2.2rem;
+  display: grid;
+  grid-template-columns: max-content var(--host-link-size);
   align-items: center;
   justify-content: flex-end;
   gap: 0.4rem;
+  min-block-size: var(--host-link-size);
+}
+
+.row-controls > .host-link {
+  grid-column: 2;
 }
 
 @container journal (width < 66rem) {
@@ -388,9 +395,12 @@ tbody tr[data-date]:nth-child(even) {
   }
 
   .row-controls {
-    flex-wrap: wrap;
-    max-width: 8.5rem;
-    min-width: 4.8rem;
+    grid-template-columns: minmax(4.8rem, max-content);
+    justify-items: end;
+  }
+
+  .row-controls > .host-link {
+    grid-column: 1;
   }
 
   .entry-metadata {
@@ -424,8 +434,8 @@ tbody tr[data-date]:nth-child(even) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2.2rem;
-  height: 2.2rem;
+  width: var(--host-link-size);
+  height: var(--host-link-size);
   border-radius: 8px;
   vertical-align: middle;
 }
