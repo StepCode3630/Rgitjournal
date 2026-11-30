@@ -83,9 +83,9 @@ body {
 }
 
 button {
-  padding: 0.55rem 0.8rem;
+  padding: 0.5rem 0.75rem;
   border: 1px solid var(--control-line);
-  border-radius: 8px;
+  border-radius: 4px;
   background: var(--surface);
   color: var(--button-text);
   cursor: pointer;
@@ -99,20 +99,23 @@ button:hover {
 }
 
 button.primary {
+  font-weight: 600;
+}
+
+#add {
   background: var(--primary-fill);
   border-color: var(--primary-fill);
   color: var(--primary-label);
-  font-weight: 650;
 }
 
-button.primary:not(:disabled):hover {
+#add:hover {
   background: var(--primary-hover);
   border-color: var(--primary-hover);
 }
 
 :focus-visible {
   outline: 2px solid var(--accent-text);
-  outline-offset: 3px;
+  outline-offset: 4px;
 }
 
 button:disabled {
@@ -125,7 +128,7 @@ button:disabled {
 }
 
 main {
-  padding: 1rem 2rem;
+  padding: 1rem 1.5rem;
 }
 
 @media screen {
@@ -147,10 +150,24 @@ main {
     flex: 1;
     flex-direction: column;
     min-height: 0;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
   }
 
-  main> :not(#journal) {
+  main > :not(#journal) {
     flex-shrink: 0;
+  }
+
+  main:has(#journal:not(:empty)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+    grid-template-areas:
+      "title actions"
+      "subtitle actions"
+      "status status"
+      "journal journal";
+    column-gap: 1rem;
   }
 
   #title,
@@ -158,21 +175,33 @@ main {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-    margin-block: 0 0.55rem;
+    margin: 0;
+  }
+
+  #title {
+    grid-area: title;
+    line-height: 1.5rem;
+  }
+
+  #subtitle {
+    grid-area: subtitle;
+    font-size: 0.75rem;
+    line-height: 1rem;
   }
 
   #status {
-    font-size: 0.875rem;
-    line-height: 1.4;
-    max-block-size: 1.4em;
+    grid-area: status;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    max-block-size: 1rem;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    margin-block: 0 0.5rem;
+    margin-block: 0.5rem;
   }
 
   #status.error {
-    max-block-size: 2.8em;
+    max-block-size: 2rem;
     white-space: normal;
     overflow-wrap: anywhere;
   }
@@ -182,15 +211,37 @@ main {
   }
 
   #journal {
-    flex: 1;
-    min-height: 0;
+    --journal-header-height: 2.5rem;
+    grid-area: journal;
+    min-block-size: 0;
+    min-inline-size: 0;
     overscroll-behavior: contain;
     container: journal / inline-size;
+    scroll-padding-block: calc(var(--journal-header-height) + 0.25rem) 0.25rem;
+  }
+
+  #journal :is(button, a) {
+    scroll-margin-block: 0.5rem;
+  }
+
+  #journal thead th {
+    box-sizing: border-box;
+    height: var(--journal-header-height);
+  }
+
+  #journal :is(.day-total, .project-total) td {
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+  }
+
+  #journal tbody tr[data-date]:nth-child(odd):not(:hover) {
+    background: color-mix(in srgb, var(--stripe) 50%, var(--surface));
   }
 }
 
 h1 {
-  font-size: 1.6rem;
+  font-size: 1.25rem;
+  font-weight: 600;
 }
 
 #subtitle,
@@ -199,24 +250,38 @@ h1 {
 }
 
 .journal-actions {
+  grid-area: actions;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.5rem;
-  margin-block-end: 0.75rem;
+  gap: 0.25rem;
+}
+
+@media screen {
+  main button:not(#add):hover {
+    background: var(--stripe);
+    border-color: var(--control-line);
+  }
+
+  main a {
+    color: inherit;
+  }
 }
 
 @container window (width < 42rem) or (height < 27rem) {
   main {
-    padding: 0.65rem;
+    padding: 0.75rem;
   }
+}
 
-  #title {
-    font-size: 1.2rem;
-  }
-
-  .journal-actions {
-    margin-block-end: 0.45rem;
+@container window (height < 17rem) {
+  main:has(#journal:not(:empty)) {
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas:
+      "title actions"
+      "status status"
+      "journal journal";
+    column-gap: 0.5rem;
   }
 
   main:has(#journal:not(:empty)) #subtitle {
@@ -224,45 +289,13 @@ h1 {
   }
 }
 
-@container window (height < 17rem) {
-  main:has(#journal:not(:empty)) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto auto minmax(0, 1fr);
-    grid-template-areas:
-      "title actions"
-      "status status"
-      "journal journal";
-    align-items: center;
-    column-gap: 0.5rem;
-  }
-
-  #title {
-    grid-area: title;
-  }
-
-  .journal-actions {
-    grid-area: actions;
-    gap: 0.35rem;
-  }
-
-  #status {
-    grid-area: status;
-    margin-block-end: 0.3rem;
-  }
-
-  #journal {
-    grid-area: journal;
-    align-self: stretch;
-  }
-
+@container window (width < 30rem) or (height < 17rem) {
   #add:not([hidden]) {
     display: grid;
     place-items: center;
-    width: 2.5rem;
-    height: 2.5rem;
+    width: 2rem;
+    height: 2rem;
     padding: 0;
-    font-size: 1.2rem;
   }
 
   .add-text {
@@ -277,22 +310,23 @@ h1 {
 }
 
 .journal-empty {
-  padding-inline: 0.85rem;
+  padding-inline: 0.75rem;
   color: var(--muted);
 }
 
 .journal-icon-button {
   display: grid;
   place-items: center;
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 2rem;
+  height: 2rem;
   padding: 0;
-  font: 700 1.2rem/1 system-ui, sans-serif;
+  border-color: transparent;
+  background: transparent;
 }
 
 .journal-icon-chart {
-  width: 1.125rem;
-  height: 1.125rem;
+  width: 0.875rem;
+  height: 0.875rem;
   background: currentColor;
   clip-path: polygon(0 88%, 12% 88%, 12% 56%, 28% 56%, 28% 88%, 42% 88%,
       42% 36%, 58% 36%, 58% 88%, 72% 88%, 72% 12%, 88% 12%,
@@ -308,14 +342,14 @@ table {
 
 td,
 th {
-  padding: 0.7rem 0.7rem;
+  padding: 0.5rem 0.75rem;
   border: 0;
   border-bottom: 1px solid var(--line);
   text-align: left;
-  vertical-align: top;
+  vertical-align: middle;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  line-height: 1.55;
+  line-height: 1.25rem;
 }
 
 thead {
@@ -328,8 +362,7 @@ thead th {
   z-index: 1;
   background: var(--table-header);
   color: var(--table-heading);
-  font-size: 0.85rem;
-  font-weight: 650;
+  font-weight: 400;
   white-space: nowrap;
   overflow-wrap: normal;
 }
@@ -337,7 +370,6 @@ thead th {
 #journal {
   overflow: auto;
   border: 1px solid var(--line);
-  border-radius: 12px;
 }
 
 #journal:empty {
@@ -346,6 +378,11 @@ thead th {
 
 tbody tr[data-date]:nth-child(odd):not(.editable:hover) {
   background: var(--stripe);
+}
+
+.cell-date,
+.cell-duration {
+  font-size: 0.75rem;
 }
 
 .cell-date,
@@ -360,20 +397,21 @@ tbody tr[data-date]:nth-child(odd):not(.editable:hover) {
   font-variant-numeric: tabular-nums;
 }
 
-.cell-duration {
+/* Le rendu ne marque que les cellules de données. Vérifier la position standard
+   avant d’aligner l’en-tête pour respecter les colonnes personnalisées. */
+.cell-duration,
+#journal:has(tbody .cell-duration:nth-child(5)) thead th:nth-child(5) {
   text-align: right;
 }
 
 .cell-name {
   min-width: 10rem;
   max-width: 25rem;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .cell-description {
-  min-width: 12rem;
   max-width: 36rem;
-  font-size: 0.92rem;
 }
 
 .cell-journalTagLabel {
@@ -386,24 +424,17 @@ tbody tr[data-date]:nth-child(odd):not(.editable:hover) {
 }
 
 .row-controls {
-  --host-link-size: 2.2rem;
-  display: grid;
-  grid-template-columns: max-content var(--host-link-size);
+  --host-link-size: 1.5rem;
+  display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 0.4rem;
+  gap: 0.25rem;
   min-block-size: var(--host-link-size);
 }
 
-.row-controls>.host-link {
-  grid-column: 2;
-}
-
 @container journal (width < 66rem) {
-
   td,
   th {
-    padding: 0.45rem 0.55rem;
+    padding-inline: 0.5rem;
   }
 
   .journal-wide {
@@ -414,35 +445,32 @@ tbody tr[data-date]:nth-child(odd):not(.editable:hover) {
     display: table-cell;
   }
 
+  tr[data-date] td {
+    padding-block: 0.25rem;
+    line-height: 1.125rem;
+  }
+
   .compact-details {
     display: inline-block;
   }
 
-  .row-controls {
-    justify-items: end;
-  }
-
-  .row-controls>button:not(.host-link) {
-    grid-column: 1;
-  }
-
-  .entry-summary strong {
-    font-weight: 650;
+  .journal-compact strong {
+    font-weight: 600;
   }
 
   .entry-metadata {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.25rem 0.65rem;
-    margin-block-start: 0.25rem;
+    gap: 0.25rem 0.5rem;
     color: var(--muted);
-    font-size: 0.85rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
     font-variant-numeric: tabular-nums;
   }
 }
 
 .entry-details dd {
-  margin: 0 0 0.85rem;
+  margin: 0 0 0.75rem;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -454,8 +482,9 @@ tbody tr[data-date]:nth-child(odd):not(.editable:hover) {
 }
 
 .row-actions button {
-  font-size: 0.8rem;
-  padding: 0.4rem 0.6rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  padding: 0.25rem 0.5rem;
 }
 
 .host-link {
@@ -464,12 +493,11 @@ tbody tr[data-date]:nth-child(odd):not(.editable:hover) {
   justify-content: center;
   width: var(--host-link-size);
   height: var(--host-link-size);
-  border-radius: 8px;
   vertical-align: middle;
 }
 
-.host-link:hover {
-  background: var(--accent-soft);
+.row-controls :is(button, a):hover {
+  text-decoration: underline;
 }
 
 .row-actions .local-commit {
@@ -477,8 +505,8 @@ tbody tr[data-date]:nth-child(odd):not(.editable:hover) {
 }
 
 .host-link img {
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
 }
 
 tr.editable {
@@ -486,38 +514,14 @@ tr.editable {
 }
 
 tr.editable:hover {
-  background: var(--accent-soft);
+  background: var(--stripe);
 }
 
-.journal-day th,
-.journal-day td {
-  padding-block: 0.45rem;
+.day-total td {
+  padding-block: 0.25rem;
   background: var(--daily);
-}
-
-.journal-day-label {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.15rem 1rem;
-  line-height: 1.4;
-  white-space: normal;
-}
-
-.journal-day-label time {
-  color: var(--text);
-  font-size: 0.9rem;
-  font-weight: 700;
-}
-
-.journal-day-label time::first-letter {
-  text-transform: uppercase;
-}
-
-.journal-day-label span {
   color: var(--daily-text);
-  font-size: 0.82rem;
-  font-weight: 500;
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -525,24 +529,19 @@ tr.editable:hover {
   background: var(--total);
   color: var(--table-heading);
   border-bottom: 0;
-  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .badge {
-  border-radius: 4px;
-  background: var(--badge);
-  padding: 0.2rem 0.55rem;
-  font-size: 0.8rem;
+  font-size: 0.75rem;
   white-space: nowrap;
 }
 
 .badge-done {
-  background: var(--done);
   color: var(--done-text);
 }
 
 .badge-wip {
-  background: var(--wip);
   color: var(--wip-text);
 }
 
@@ -561,7 +560,6 @@ dialog {
   box-sizing: border-box;
   width: min(650px, 85vw);
   border: 1px solid var(--line);
-  border-radius: 16px;
   padding: 1.5rem;
   box-shadow: 0 18px 60px var(--modal-shadow);
   max-height: 85vh;
@@ -592,7 +590,7 @@ dialog::backdrop {
 #dialog-title {
   margin: 0;
   padding: 0.75rem 1rem;
-  font-size: 1.3rem;
+  font-size: 1.25rem;
 }
 
 #dialog-title:focus {
@@ -604,13 +602,13 @@ dialog::backdrop {
   overflow: auto;
   overscroll-behavior: contain;
   padding: 0 1rem;
-  scroll-padding-block: 0.4rem;
+  scroll-padding-block: 0.5rem;
 }
 
 #form footer {
   display: block;
   margin: 0;
-  padding: 0.55rem 1rem;
+  padding: 0.5rem 1rem;
   border-top: 1px solid var(--line);
 }
 
@@ -634,7 +632,7 @@ dialog::backdrop {
 
 label {
   display: block;
-  margin: 0.8rem 0;
+  margin: 0.75rem 0;
 }
 
 input,
@@ -643,7 +641,7 @@ textarea {
   box-sizing: border-box;
   display: block;
   width: 100%;
-  padding: 0.6rem;
+  padding: 0.5rem;
   border: 1px solid var(--input-line);
   border-radius: 4px;
   font: inherit;
@@ -654,23 +652,21 @@ textarea {
   flex-wrap: wrap;
   gap: 0.75rem;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 0.65rem 1rem;
+  padding: 0.75rem 1rem;
 }
 
 .status-options legend {
-  padding-inline: 0.3rem;
+  padding-inline: 0.25rem;
   font-weight: 600;
 }
 
 .status-options label {
   display: inline-flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0.5rem;
   margin: 0;
-  padding: 0.65rem 1.2rem;
+  padding: 0.75rem 1rem;
   border: 1px solid var(--line);
-  border-radius: 8px;
   cursor: pointer;
 }
 
@@ -697,21 +693,21 @@ textarea {
 .stat-card {
   padding: 1rem;
   border: 1px solid var(--line);
-  border-radius: 12px;
   background: var(--card);
 }
 
 .stat-card span {
   display: block;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.75rem;
 }
 
 .stat-card strong {
   display: block;
   color: var(--accent-text);
-  font-size: 1.6rem;
-  margin-top: 0.4rem;
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin-top: 0.5rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -725,17 +721,16 @@ textarea {
 .stat-chart {
   margin: 0;
   border: 1px solid var(--line);
-  border-radius: 12px;
   padding: 1rem;
 }
 
 .stat-chart figcaption {
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .chart-caption {
   color: var(--chart-muted);
-  font-size: 0.8rem;
+  font-size: 0.75rem;
   line-height: 1.5;
 }
 
@@ -749,13 +744,13 @@ textarea {
 .chart-trigger {
   display: grid;
   grid-template-columns: minmax(4rem, 1fr) 1.5fr auto;
-  gap: 0.65rem;
+  gap: 0.75rem;
   align-items: center;
-  font-size: 0.8rem;
+  font-size: 0.75rem;
 }
 
 .chart-bars li {
-  margin-block: 0.8rem;
+  margin-block: 0.75rem;
 }
 
 .chart-trigger {
@@ -776,16 +771,14 @@ textarea {
 .chart-track {
   position: relative;
   display: block;
-  height: 0.65rem;
+  height: 0.5rem;
   background: var(--chart-track);
-  border-radius: 4px;
 }
 
 .chart-bar {
   position: absolute;
   height: 100%;
   left: 0;
-  border-radius: 4px;
   background: var(--accent);
 }
 
@@ -821,7 +814,7 @@ textarea {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 0.5rem;
-  font-size: 0.9rem;
+  font-size: 0.75rem;
 }
 
 .collection-details dd {
@@ -855,7 +848,7 @@ textarea {
 
 footer {
   display: flex;
-  gap: 0.6rem;
+  gap: 0.5rem;
   justify-content: flex-end;
   margin-top: 1rem;
 }
@@ -863,10 +856,6 @@ footer {
 .row-actions {
   white-space: nowrap;
   width: 1%;
-}
-
-#add {
-  margin-inline-end: auto;
 }
 
 @page {
@@ -921,10 +910,6 @@ footer {
     display: table-row-group;
   }
 
-  .journal-day {
-    break-after: avoid;
-  }
-
   tr {
     break-inside: avoid;
   }
@@ -938,7 +923,6 @@ footer {
     overflow: visible;
     max-height: none;
     border: 0;
-    box-shadow: none;
   }
 
   thead th {
@@ -971,9 +955,8 @@ footer {
 .export-section {
   min-inline-size: 0;
   margin: 1rem 0;
-  padding: 0.35rem 0.85rem 0.6rem;
+  padding: 0.25rem 0.75rem 0.5rem;
   border: 1px solid var(--line);
-  border-radius: 10px;
 }
 
 .export-section label[hidden] {
@@ -983,7 +966,7 @@ footer {
 .export-checkbox {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0.5rem;
   overflow-wrap: anywhere;
 }
 
@@ -996,8 +979,8 @@ footer {
 
 .export-preview {
   color: var(--muted);
-  font-size: 0.9rem;
-  margin: 0 0 0.45rem;
+  font-size: 0.75rem;
+  margin: 0 0 0.5rem;
   max-block-size: 3.5em;
   overflow: auto;
 }
@@ -1013,11 +996,11 @@ footer {
 }
 
 .stat-entry-list {
-  padding-inline-start: 1.25rem;
+  padding-inline-start: 1rem;
 }
 
 .stat-entry-list li+li {
-  margin-block-start: 0.35rem;
+  margin-block-start: 0.25rem;
 }
 
 .stat-entry-list button {
@@ -1034,13 +1017,12 @@ footer {
 }
 
 .help-content h4 {
-  margin-block-end: 0.35rem;
+  margin-block-end: 0.25rem;
 }
 
 .help-content pre {
-  padding: 0.8rem;
+  padding: 0.75rem;
   border: 1px solid var(--line);
-  border-radius: 8px;
   background: var(--accent-soft);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1055,17 +1037,16 @@ footer {
   display: block;
   max-width: 100%;
   height: auto;
-  border-radius: 8px;
 }
 
 .help-content figcaption {
-  margin-block-start: 0.35rem;
+  margin-block-start: 0.25rem;
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: 0.75rem;
 }
 
 .help-content details {
-  padding-block: 0.65rem;
+  padding-block: 0.75rem;
   border-top: 1px solid var(--line);
 }
 
