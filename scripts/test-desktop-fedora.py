@@ -7,10 +7,11 @@ root=Path.cwd()
 executable=(Path(sys.argv[1]) if len(sys.argv)>1 else root/'src-tauri/target/debug/gitjournal-desktop').resolve()
 with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
  d=Path(tmp);repo=d/"repo é & '";repo.mkdir()
- def git(*args):return subprocess.check_output(['git','-C',str(repo),*args],stderr=subprocess.PIPE)
+ def git(*args,env=None):return subprocess.check_output(['git','-C',str(repo),*args],stderr=subprocess.PIPE,env=env)
  git('init','-q','-b','main')
  git('remote','add','origin','https://github.com/example/gui-fixture.git')
- git('-c','core.hooksPath='+str(repo),'-c','commit.gpgsign=false','-c','user.name=Test','-c','user.email=test@example.invalid','commit','--allow-empty','-m','Tâche vérifiée [30m done] [[T]]\nDescription <script>data</script>\nDeuxième ligne')
+ git('-c','core.hooksPath='+str(repo),'-c','commit.gpgsign=false','-c','user.name=Test','-c','user.email=test@example.invalid','commit','--allow-empty','-m','Tâche vérifiée [30m done] [[T]]\nDescription <script>data</script>\nDeuxième ligne',
+     env={**os.environ,'GIT_AUTHOR_DATE':'2024-01-15T12:00:00Z','GIT_COMMITTER_DATE':'2024-01-15T12:00:00Z'})
  p={'projectName':'Essai Fedora','me':'Test','journalStartDate':None,'exceptions':[],'columns':[{'label':'Date','source':'date','format':'date','field':'date'},{'label':'Tâche','source':'name','field':'name'},{'label':'Description','source':'description','field':'description'},{'label':'Durée','source':'duration','format':'duration','field':'duration'},{'label':'Statut','source':'status','field':'status'}]}
  project=repo/'essai.gitj';project.write_text(json.dumps(p))
  env={**os.environ,'XDG_CONFIG_HOME':str(d/'config'),'XDG_DATA_HOME':str(d/'data'),'GDK_BACKEND':'x11','GTK_MODULES':'gail:atk-bridge'}
@@ -29,17 +30,18 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
    for i in range(n.get_child_count()):
     try:yield from walk(n.get_child_at_index(i),depth+1)
     except Exception:pass
- def wait_for(check):
+ def wait_for(check, description='Résultat attendu absent'):
   deadline=time.time()+10
   while time.time()<deadline:
    value=check()
    if value:return value
    time.sleep(.15)
-  raise AssertionError('Résultat attendu absent')
+  raise AssertionError(description)
  try:
   deadline=time.time()+30
   while time.time()<deadline:
-   if proc.poll() is not None:raise RuntimeError(proc.stderr.read())
+   if proc.poll() is not None:
+    raise RuntimeError(f'RGitJournal s’est arrêté au démarrage (code {proc.returncode}).\n{proc.stderr.read().strip()}')
    a=app()
    names=[n.get_name() for n in walk(a)]
    if any('Essai Fedora' in name for name in names) and '+ Ajouter une entrée' in names:break
@@ -182,7 +184,18 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
    published_offset=bounds(published).y-bounds(entry_row(published)).y
    manual_offset=bounds(manual).y-bounds(entry_row(manual)).y
    assert abs(published_offset-manual_offset)<=1
+  def assert_day_subtotal():
+   subtotal=wait_for(
+    lambda:next((n for n in walk(table) if n.get_role_name()=='table cell'
+     and '15 janv. 2024' in accessible_label(n).lower()),None),
+    'Sous-total du 15 janvier 2024 absent du tableau',
+   )
+   assert '0h 30m' in accessible_label(subtotal),accessible_label(subtotal)
+   commit=entry_row(wait_for(lambda:entry_editor('tâche vérifiée')))
+   manual=entry_row(wait_for(lambda:entry_editor('feat: manual')))
+   assert bounds(commit).y < bounds(subtotal).y < bounds(manual).y
   assert_editor_alignment()
+  assert_day_subtotal()
   table_rect,add_rect,stats_rect,help_rect=map(bounds,(table,add_button,stats_button,help_button))
   assert max(add_rect.y+add_rect.height,stats_rect.y+stats_rect.height,help_rect.y+help_rect.height)<=table_rect.y
   assert add_rect.x+add_rect.width<=stats_rect.x
@@ -195,6 +208,8 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
    and n.get_text_iface() and Atspi.Text.get_text(n,0,-1)=='Entrée'),None))
   wait_for(lambda:bounds(heading).width>0 and bounds(help_button).x < help_rect.x)
   assert_editor_alignment()
+  assert_day_subtotal()
+  print('Date et durée du sous-total journalier vérifiées dans les deux vues.')
   print('Boutons Modifier alignés avec et sans lien, en vue normale et compacte.')
   xdo.xdo_send_keysequence_window(xd,0,b'ctrl+plus',12000)
   time.sleep(.2)
