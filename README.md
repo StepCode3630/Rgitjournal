@@ -470,10 +470,10 @@ Cliquer sur une ligne du tableau pour ouvrir le formulaire de modification.
 
 ### Consulter le journal et les statistiques
 
-Le tableau utilise des en-têtes sur une seule ligne, des lignes alternées et des
-totaux distincts. Le tableau défile dans l’espace disponible, avec les en-têtes
-visibles. Dans une fenêtre étroite ou à fort zoom, la vue compacte présente les
-informations essentielles. **Détails** affiche toutes les colonnes configurées.
+Le tableau affiche la date (UTC) et la durée déclarée de chaque journée avant
+ses entrées. Les titres des tâches ressortent dans les vues normale et compacte.
+Les en-têtes de colonnes restent visibles pendant le défilement. Dans une fenêtre
+étroite ou à fort zoom, **Détails** affiche toutes les colonnes configurées.
 **Ajouter une entrée**, **Statistiques** et **Aide** restent au-dessus du tableau.
 Les boîtes de dialogue longues défilent dans leur propre fenêtre.
 Les liens de commits affichent l’icône de GitHub, GitLab, Bitbucket, Codeberg ou
