@@ -155,6 +155,7 @@ export const taskPrefixes = [
   "ci",
   "chore",
   "revert",
+  "learn",
 ];
 export function taskPrefix(name) {
   const prefix = String(name).match(/^([a-z]+)(?:\([^()\r\n]*\))?!?:\s*/)?.[1];

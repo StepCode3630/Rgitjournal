@@ -130,6 +130,15 @@ test("task prefixes can be suggested, replaced and removed without duplicating t
     "Ajouter (détail): suite",
   );
   assert.equal(taskPrefix("docs: Guide"), "docs");
+  assert.equal(
+    withTaskPrefix("Étudier les exports", "learn"),
+    "learn: Étudier les exports",
+  );
+  assert.equal(taskPrefix("learn(tauri): Comprendre les menus"), "learn");
+  assert.equal(
+    withTaskPrefix("learn(tauri): Comprendre les menus", "docs"),
+    "docs(tauri): Comprendre les menus",
+  );
   assert.equal(taskPrefix("Texte libre"), "");
   assert.equal(withTaskPrefix("Texte libre", ""), "Texte libre");
 });
