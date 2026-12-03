@@ -453,8 +453,41 @@ function entryDetails(entry, columns) {
   dialog("Détail de l’entrée", [details], null, { focusTitle: true });
 }
 
-function journalTotal(label, columnCount, className) {
-  const row = node("tr", undefined, { class: `total ${className}` });
+const journalDayDate = new Intl.DateTimeFormat("fr-FR", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+function journalDayHeading({ day, minutes }, columnCount) {
+  const label = journalDayDate.format(new Date(day));
+  const hours = Math.floor(minutes / 60);
+  const duration = `${hours ? hours + " h " : ""}${minutes % 60} min`;
+  const row = node("tr", undefined, { class: "journal-day-heading" });
+  for (const [layout, span] of [
+    ["journal-wide", columnCount],
+    ["journal-compact", 2],
+  ]) {
+    const cell = node("th", undefined, {
+      class: `${layout} day-edge`,
+      colspan: span,
+      scope: "rowgroup",
+    });
+    const heading = node("div", undefined, { class: "journal-day-label" });
+    heading.append(
+      node("time", label, { datetime: day }),
+      node("span", duration),
+    );
+    cell.append(heading);
+    row.append(cell);
+  }
+  return row;
+}
+
+function journalTotal(label, columnCount) {
+  const row = node("tr", undefined, { class: "project-total" });
   row.append(
     node("td", label, { class: "journal-wide", colspan: columnCount }),
     node("td", label, { class: "journal-compact", colspan: "2" }),
@@ -493,15 +526,16 @@ function render() {
   });
   const table = node("table"),
     head = node("thead"),
-    hr = node("tr"),
-    body = node("tbody");
+    hr = node("tr");
   hr.append(node("th", "Entrée", { class: "journal-compact", scope: "col" }));
   for (const c of columns)
     hr.append(node("th", c.label, { class: "journal-wide", scope: "col" }));
   hr.append(node("th", "Actions", { class: "row-actions" }));
   head.append(hr);
-  table.append(head, body);
+  table.append(head);
   for (const group of groupEntries(entries)) {
+    const body = node("tbody", undefined, { class: "journal-day" });
+    body.append(journalDayHeading(group, columns.length + 1));
     for (const entry of group.entries) {
       const row = node("tr");
       row.dataset.date = entry.date;
@@ -509,7 +543,9 @@ function render() {
         row.className = "editable";
         row.onclick = () => edit(entry);
       }
-      const summary = node("td", undefined, { class: "journal-compact" });
+      const summary = node("td", undefined, {
+        class: "journal-compact day-edge",
+      });
       const metadata = node("div", undefined, { class: "entry-metadata" });
       for (const column of essential) {
         const value = formatCell(entry, column);
@@ -521,8 +557,10 @@ function render() {
         summary.append(node("strong", entry.name || "Entrée sans titre"));
       summary.append(metadata);
       row.append(summary);
-      for (const column of columns) {
-        const cell = node("td", undefined, { class: "journal-wide" });
+      for (const [index, column] of columns.entries()) {
+        const cell = node("td", undefined, {
+          class: index === 0 ? "journal-wide day-edge" : "journal-wide",
+        });
         const content = journalCellContent(entry, column);
         if (
           [
@@ -591,22 +629,17 @@ function render() {
       body.append(row);
       journalRows.set(entry, row);
     }
-    body.append(
-      journalTotal(
-        `${new Date(group.day).toLocaleDateString("fr-FR", { weekday: "long", day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" })} — ${Math.floor(group.minutes / 60)}h ${group.minutes % 60}m`,
-        columns.length + 1,
-        "day-total",
-      ),
-    );
+    table.append(body);
   }
   const total = entries.reduce((n, e) => n + Number(e.duration || 0), 0);
-  body.append(
+  const footer = node("tfoot");
+  footer.append(
     journalTotal(
       `Total du projet : ${Math.floor(total / 60)}h ${total % 60}m`,
       columns.length + 1,
-      "project-total",
     ),
   );
+  table.append(footer);
   $("journal").append(table);
 }
 async function refresh() {

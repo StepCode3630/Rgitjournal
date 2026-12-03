@@ -37,6 +37,9 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
    if value:return value
    time.sleep(.15)
   raise AssertionError(description)
+ def window_id():
+  return next((line.split()[0] for line in subprocess.check_output(['wmctrl','-lp'],text=True).splitlines()
+               if len(line.split())>2 and line.split()[2]==str(proc.pid)),None)
  try:
   deadline=time.time()+30
   while time.time()<deadline:
@@ -99,7 +102,7 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   xd=xdo.xdo_new(None)
   for function in [xdo.xdo_enter_text_window,xdo.xdo_send_keysequence_window]:
    function.argtypes=[ctypes.c_void_p,ctypes.c_ulong,ctypes.c_char_p,ctypes.c_uint]
-  window=next(line.split()[0] for line in subprocess.check_output(['wmctrl','-lp'],text=True).splitlines() if len(line.split())>2 and line.split()[2]==str(proc.pid))
+  window=wait_for(window_id,'Fenêtre principale introuvable')
   subprocess.run(['wmctrl','-ia',window],check=True);time.sleep(.3)
   def is_fullscreen():
    return '_NET_WM_STATE_FULLSCREEN' in subprocess.check_output(['xprop','-id',window,'_NET_WM_STATE'],text=True)
@@ -131,8 +134,10 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
    rect=Atspi.Component.get_extents(target,Atspi.CoordType.SCREEN)
    xdo.xdo_move_mouse(xd,rect.x+rect.width//2,rect.y+rect.height//2,0);xdo.xdo_click_window(xd,0,1);time.sleep(.1)
    options=[n for n in walk(target) if n.get_role_name()=='menu item']
-   assert options[index].get_action_iface().do_action(0)
-   time.sleep(.2)
+   option=options[index]
+   assert option.get_action_iface().do_action(0),name
+   wait_for(lambda:option.get_state_set().contains(Atspi.StateType.SELECTED),
+            f'{name} : la sélection de « {option.get_name()} » a échoué')
   def pointer_click(name):
    target=wait_for(lambda:find('button',name))
    Atspi.Component.scroll_to(target,Atspi.ScrollType.ANYWHERE);time.sleep(.2)
@@ -184,18 +189,22 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
    published_offset=bounds(published).y-bounds(entry_row(published)).y
    manual_offset=bounds(manual).y-bounds(entry_row(manual)).y
    assert abs(published_offset-manual_offset)<=1
-  def assert_day_subtotal():
-   subtotal=wait_for(
-    lambda:next((n for n in walk(table) if n.get_role_name()=='table cell'
-     and '15 janv. 2024' in accessible_label(n).lower()),None),
-    'Sous-total du 15 janvier 2024 absent du tableau',
-   )
-   assert '0h 30m' in accessible_label(subtotal),accessible_label(subtotal)
+  def assert_day_groups():
+   def day_header(label):
+    for header in walk(table):
+     if header.get_role_name()=='row header':
+      text=' '.join(accessible_label(n) for n in walk(header)).lower()
+      if label in text:return header
+   first_day=wait_for(lambda:day_header('15 janvier 2024'),
+                      'En-tête du 15 janvier 2024 absent du tableau')
+   assert any('30 min' in accessible_label(n) for n in walk(first_day))
    commit=entry_row(wait_for(lambda:entry_editor('tâche vérifiée')))
+   second_day=wait_for(lambda:day_header('45 min'),
+                       'En-tête de la journée de l’entrée manuelle absent')
    manual=entry_row(wait_for(lambda:entry_editor('feat: manual')))
-   assert bounds(commit).y < bounds(subtotal).y < bounds(manual).y
+   assert bounds(first_day).y < bounds(commit).y < bounds(second_day).y < bounds(manual).y
   assert_editor_alignment()
-  assert_day_subtotal()
+  assert_day_groups()
   table_rect,add_rect,stats_rect,help_rect=map(bounds,(table,add_button,stats_button,help_button))
   assert max(add_rect.y+add_rect.height,stats_rect.y+stats_rect.height,help_rect.y+help_rect.height)<=table_rect.y
   assert add_rect.x+add_rect.width<=stats_rect.x
@@ -208,8 +217,8 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
    and n.get_text_iface() and Atspi.Text.get_text(n,0,-1)=='Entrée'),None))
   wait_for(lambda:bounds(heading).width>0 and bounds(help_button).x < help_rect.x)
   assert_editor_alignment()
-  assert_day_subtotal()
-  print('Date et durée du sous-total journalier vérifiées dans les deux vues.')
+  assert_day_groups()
+  print('Date et durée avant les tâches de chaque journée vérifiées dans les deux vues.')
   print('Boutons Modifier alignés avec et sans lien, en vue normale et compacte.')
   xdo.xdo_send_keysequence_window(xd,0,b'ctrl+plus',12000)
   time.sleep(.2)
@@ -304,16 +313,19 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   assert saved_tags['journalTags']['assignments']['entry:'+before_tags[0]['id']]==code_tag['id']
   print('Activation, alias Git et création d’un tag depuis une entrée manuelle vérifiés.')
   menu('Configuration','Structure Export')
-  select_field('Tags',2)
   select_field('Séparateur',1)
   select_field('Orientation A4',1)
   for label in ['Date','Inclure les statistiques des entrées exportées','Afficher le titre du projet',
                 'Ajouter une colonne de liens vers les sources','Inclure la marque UTF-8 (BOM)']:
    target=wait_for(lambda:find('check box',label))
    assert target.get_action_iface().do_action(0),label
+  select_field('Tags',2)
+  wait_for(lambda:any('1 entrée(s) à exporter · Tests' in accessible_label(n) for n in walk(app())),
+           'Le tag Tests doit sélectionner une entrée dans l’aperçu')
   click('Enregistrer')
-  wait_for(lambda:json.loads(project.read_text()).get('exportOptions',{}).get('journalTag')==tests_tag['id'])
+  wait_for(close_form,'Le formulaire des options d’export reste ouvert')
   options=json.loads(project.read_text())['exportOptions']
+  assert options.get('journalTag')==tests_tag['id'],options
   assert options['statistics'] and options['sourceLinks'] and not options['heading'] and not options['bom']
   assert options['separator']==';' and options['orientation']=='portrait'
   print('Structure Export enregistrée dans le projet.')
@@ -399,7 +411,7 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   proc=subprocess.Popen([str(executable)],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
   wait_for(lambda:any('Essai Fedora' in n.get_name() for n in walk(app())))
   print('Dernier projet restauré au redémarrage, sans argument de fichier.')
-  window=next(line.split()[0] for line in subprocess.check_output(['wmctrl','-lp'],text=True).splitlines() if len(line.split())>2 and line.split()[2]==str(proc.pid))
+  window=wait_for(window_id,'Fenêtre restaurée introuvable')
   subprocess.run(['wmctrl','-ia',window],check=True)
   git('remote','add','gitlab','https://gitlab.com/example/gui-fixture.git')
   git('update-ref','refs/remotes/gitlab/main','HEAD')
@@ -435,8 +447,10 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   proc.terminate();proc.wait(timeout=5)
   fresh_env={**env,'XDG_CONFIG_HOME':str(d/'welcome-config'),'XDG_DATA_HOME':str(d/'welcome-data')}
   proc=subprocess.Popen([str(executable)],env=fresh_env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
-  click('Créer un journal…')
-  wait_for(lambda:find('heading','Nouveau projet'))
+  window=wait_for(window_id,'Fenêtre d’accueil introuvable')
+  subprocess.run(['wmctrl','-ia',window],check=True)
+  pointer_click('Créer un journal…')
+  wait_for(lambda:find('heading','Nouveau projet'),'Le bouton d’accueil Création doit ouvrir le formulaire')
   click('Annuler')
   click('Ouvrir un journal…')
   wait_for(lambda:native_dialog('Projet RGitJournal'))

@@ -18,6 +18,7 @@
   --stripe: color-mix(in srgb, var(--dusty-mauve) 5%, white);
   --daily: color-mix(in srgb, var(--dusty-mauve) 12%, white);
   --daily-text: var(--muted);
+  --journal-day-accent: color-mix(in srgb, var(--dusty-mauve) 75%, var(--graphite));
   --total: var(--table-header);
   --badge: color-mix(in srgb, var(--dusty-mauve) 19%, white);
   --done: color-mix(in srgb, var(--ocean-mist) 20%, white);
@@ -51,6 +52,7 @@
     --surface: color-mix(in srgb, var(--graphite) 95%, white);
     --stripe: color-mix(in srgb, var(--graphite) 92%, white);
     --daily: color-mix(in srgb, var(--graphite) 89%, white);
+    --journal-day-accent: color-mix(in srgb, var(--dusty-mauve) 60%, white);
     --table-header: color-mix(in srgb, var(--graphite) 86%, white);
     --accent: color-mix(in srgb, var(--crimson-carrot) 86%, white);
     --accent-text: color-mix(in srgb, var(--crimson-carrot) 57%, white);
@@ -229,12 +231,12 @@ main {
     height: var(--journal-header-height);
   }
 
-  #journal :is(.day-total, .project-total) td {
+  #journal .project-total td {
     background: var(--surface);
     border-top: 1px solid var(--line);
   }
 
-  #journal tbody tr[data-date]:nth-child(odd):not(:hover) {
+  #journal tbody tr[data-date]:nth-child(even):not(:hover) {
     background: color-mix(in srgb, var(--stripe) 50%, var(--surface));
   }
 }
@@ -376,7 +378,7 @@ thead th {
   display: none;
 }
 
-tbody tr[data-date]:nth-child(odd):not(.editable:hover) {
+tbody tr[data-date]:nth-child(even):not(.editable:hover) {
   background: var(--stripe);
 }
 
@@ -517,12 +519,56 @@ tr.editable:hover {
   background: var(--stripe);
 }
 
-.day-total td {
-  padding-block: 0.25rem;
+.journal-day-heading th {
+  padding-block: 0.5rem;
   background: var(--daily);
+}
+
+.journal-day + .journal-day .journal-day-heading th {
+  border-block-start: 0.5rem solid var(--surface);
+}
+
+.journal-day-label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.15rem 0.75rem;
+}
+
+.journal-day-label time {
+  color: var(--journal-day-accent);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.journal-day-label time::first-letter {
+  text-transform: uppercase;
+}
+
+.journal-day-label span {
   color: var(--daily-text);
   font-size: 0.75rem;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+
+.day-edge {
+  position: relative;
+}
+
+.day-edge::before {
+  position: absolute;
+  inset-block: 0 -1px;
+  inset-inline-start: 0;
+  inline-size: 0.1875rem;
+  background: var(--journal-day-accent);
+  content: "";
+  pointer-events: none;
+}
+
+.journal-day > :last-child .day-edge::before {
+  inset-block-end: 0;
 }
 
 .project-total td {
@@ -858,6 +904,10 @@ footer {
   width: 1%;
 }
 
+td.row-actions {
+  vertical-align: top;
+}
+
 @page {
   size: A4 landscape;
   margin: 10mm;
@@ -912,6 +962,10 @@ footer {
 
   tr {
     break-inside: avoid;
+  }
+
+  .journal-day-heading {
+    break-after: avoid;
   }
 
   table {
