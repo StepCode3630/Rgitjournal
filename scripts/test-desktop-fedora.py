@@ -89,6 +89,19 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
      return editor
   # The welcome flow already opened the entry editor. Close it to test the local icon.
   click('Annuler')
+  def wait_for_branch(label):
+   wait_for(lambda:any(label in accessible_label(n) for n in walk(app())), label)
+  wait_for_branch('Branche Git : main')
+  git('switch','-qc','travail/test')
+  menu('Affichage','Actualiser')
+  wait_for_branch('Branche Git : travail/test')
+  git('switch','-q','--detach')
+  menu('Affichage','Actualiser')
+  wait_for_branch('HEAD détachée · '+git('rev-parse','--short','HEAD').decode().strip())
+  git('switch','-q','main')
+  menu('Affichage','Actualiser')
+  wait_for_branch('Branche Git : main')
+  print('Branche active et HEAD détachée vérifiées après actualisation.')
   click('Commit local — push non confirmé')
   wait_for(lambda:any('Ce commit est local.' in Atspi.Text.get_text(n,0,-1)
                       for n in walk(app()) if n.get_role_name()=='status bar' and n.get_text_iface()))

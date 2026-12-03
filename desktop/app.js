@@ -22,6 +22,7 @@ const invoke = (...args) => window.__TAURI__.core.invoke(...args);
 const $ = (id) => document.getElementById(id);
 let project = null,
   entries = [],
+  repositoryHead = null,
   stats = {},
   busy = false;
 const journalRows = new Map();
@@ -502,6 +503,17 @@ function render() {
   $("subtitle").textContent = project
     ? `${Array.isArray(project.me) ? project.me.join(" / ") : project.me}${project.journalStartDate ? " — Depuis le " + new Date(project.journalStartDate).toLocaleDateString("fr-CH") : ""}`
     : "Ouvrez ou créez un projet .gitj dans votre dépôt Git, à la racine ou dans un sous-dossier.";
+  if (project) {
+    const branch = repositoryHead?.branch
+      ? `Branche Git : ${repositoryHead.branch}`
+      : repositoryHead?.detached
+        ? `HEAD détachée · ${repositoryHead.detached}`
+        : "Branche Git indisponible";
+    const context = node("span", ` · ${$("subtitle").textContent}`, {
+      class: "project-context",
+    });
+    $("subtitle").replaceChildren(document.createTextNode(branch), context);
+  }
   for (const id of ["title", "subtitle"]) $(id).title = $(id).textContent;
   $("add").hidden = !project;
   $("welcome-actions").hidden = !!project;
@@ -648,6 +660,7 @@ async function refresh() {
   status("Lecture du journal…");
   const data = await invoke("journal");
   entries = data.entries;
+  repositoryHead = data.head;
   stats = data.stats;
   render();
   status(

@@ -470,6 +470,10 @@ Cliquer sur une ligne du tableau pour ouvrir le formulaire de modification.
 
 ### Consulter le journal et les statistiques
 
+La branche Git active du dépôt ouvert apparaît sous le nom du projet. Après
+un changement de branche, utiliser **Affichage → Actualiser** pour mettre à
+jour l’indication. En mode HEAD détachée, le journal affiche le hash court du commit.
+
 Le tableau affiche la date (UTC) et la durée déclarée de chaque journée avant
 ses entrées. Un trait mauve à gauche relie la date aux tâches du jour dans les
 vues normale et compacte. Les lignes gardent leur date et leur heure.

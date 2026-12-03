@@ -195,6 +195,24 @@ pub fn apply_exceptions(entries: Vec<Value>, exceptions: &[Value]) -> Vec<Value>
 pub fn collect_local(repo: &Path, project: &Value) -> Result<Value> {
     // Validate the repository before log: an empty history is not a command failure.
     git(repo, &["rev-parse".into(), "--git-dir".into()])?;
+    let head = match git(
+        repo,
+        &["symbolic-ref".into(), "--quiet".into(), "HEAD".into()],
+    ) {
+        Ok(reference) => {
+            json!({"branch": reference.trim().strip_prefix("refs/heads/").unwrap_or(reference.trim())})
+        }
+        Err(_) => git(
+            repo,
+            &[
+                "rev-parse".into(),
+                "--short".into(),
+                "--verify".into(),
+                "HEAD".into(),
+            ],
+        )
+        .map_or(Value::Null, |commit| json!({"detached": commit.trim()})),
+    };
     let mut args: Vec<String> = [
         "log",
         "--exclude=refs/tags/*",
@@ -317,7 +335,7 @@ pub fn collect_local(repo: &Path, project: &Value) -> Result<Value> {
         }
     }
     Ok(
-        json!({"stats":{"gitUsers":users,"fromUser":count,"withMetadata":with_metadata,"withoutDuration":without_duration,"afterExclusions":after_exclusions,"manualEntries":manual,"total":entries.len(),"issueComments":0,"issuesError":null},"entries":entries,"remoteBaseUrl":base}),
+        json!({"stats":{"gitUsers":users,"fromUser":count,"withMetadata":with_metadata,"withoutDuration":without_duration,"afterExclusions":after_exclusions,"manualEntries":manual,"total":entries.len(),"issueComments":0,"issuesError":null},"entries":entries,"remoteBaseUrl":base,"head":head}),
     )
 }
 
@@ -359,11 +377,38 @@ mod tests {
     #[test]
     fn empty_and_invalid_repository() {
         let dir = tempfile::tempdir().unwrap();
+        let run_git = |args: &[&str]| {
+            git(
+                dir.path(),
+                &args.iter().map(|arg| (*arg).into()).collect::<Vec<_>>(),
+            )
+            .unwrap()
+        };
         assert!(collect_local(dir.path(), &json!({})).is_err());
-        git(dir.path(), &["init".into(), "-q".into()]).unwrap();
+        run_git(&["init", "-q", "-b", "travail/notes"]);
+        let data = collect_local(dir.path(), &json!({})).unwrap();
+        assert_eq!(data["entries"], json!([]));
+        assert_eq!(data["head"]["branch"], "travail/notes");
+
+        run_git(&[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=.",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "Initial",
+        ]);
+        run_git(&["switch", "-q", "--detach"]);
+        let commit = run_git(&["rev-parse", "--short", "HEAD"]);
         assert_eq!(
-            collect_local(dir.path(), &json!({})).unwrap()["entries"],
-            json!([])
+            collect_local(dir.path(), &json!({})).unwrap()["head"],
+            json!({"detached": commit.trim()})
         );
     }
     #[test]

@@ -278,15 +278,16 @@ h1 {
 
 @container window (height < 17rem) {
   main:has(#journal:not(:empty)) {
-    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(0, 1fr);
     grid-template-areas:
       "title actions"
+      "subtitle actions"
       "status status"
       "journal journal";
     column-gap: 0.5rem;
   }
 
-  main:has(#journal:not(:empty)) #subtitle {
+  .project-context {
     display: none;
   }
 }
