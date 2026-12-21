@@ -240,9 +240,11 @@ Au-dessus du journal, à droite, le graphique ouvre
 **Statistiques** et le bouton **?** ouvre **Aide**. Pour exporter un rapport,
 ouvrir **Fichier → Exporter** et choisir **En PDF**, **En Markdown** ou **En CSV**.
 
-Le bouton **Filtrer le journal**, à côté de la loupe, permet de combiner période
-UTC, auteur, statut et tag si les tags sont activés, ainsi que la source.
-**Réinitialiser** rétablit le journal complet.
+Le bouton **Trier et filtrer**, à côté de la loupe, permet de combiner période
+UTC, auteur, statut, source et tag si les tags sont activés. Le tri par date
+conserve les journées et leurs sous-totaux. Les tris par tâche, durée et statut
+classent les entrées de toutes les journées ensemble. Les durées non renseignées
+restent en fin de liste. **Réinitialiser** rétablit le journal chronologique.
 La recherche, le total affiché et l’impression suivent la vue. Les statistiques
 et les exports conservent leurs propres réglages. Ces choix de vue restent
 temporaires et ne sont pas enregistrés dans le projet.

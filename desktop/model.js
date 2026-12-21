@@ -212,10 +212,26 @@ export function formatCell(entry, column) {
     return `${Math.floor(Number(value || 0) / 60)}h ${Number(value || 0) % 60}m`;
   return value;
 }
-export function groupEntries(entries) {
+export function groupEntries(entries, order = "date") {
+  const descending = order.startsWith("-");
+  const field = descending ? order.slice(1) : order;
+  const direction = descending ? -1 : 1;
+  if (field !== "date") {
+    const collator = new Intl.Collator("fr", { numeric: true, sensitivity: "base" });
+    const sorted = [...entries].sort((a, b) => {
+      if (field === "duration") {
+        const missing = Number(hasDeclaredDuration(b)) - Number(hasDeclaredDuration(a));
+        if (missing) return missing;
+        if (!hasDeclaredDuration(a)) return 0;
+        return direction * (Number(a.duration) - Number(b.duration));
+      }
+      return direction * collator.compare(a[field] ?? "", b[field] ?? "");
+    });
+    return [{ entries: sorted }];
+  }
   const groups = new Map();
   for (const e of [...entries].sort(
-    (a, b) => new Date(a.date) - new Date(b.date),
+    (a, b) => direction * (new Date(a.date) - new Date(b.date)),
   )) {
     const key = new Date(e.date).toISOString().slice(0, 10);
     if (!groups.has(key)) groups.set(key, []);

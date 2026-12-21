@@ -557,9 +557,9 @@ function render() {
   hr.append(node("th", "Actions", { class: "row-actions" }));
   head.append(hr);
   table.append(head);
-  for (const group of groupEntries(visible)) {
+  for (const group of groupEntries(visible, view.order)) {
     const body = node("tbody", undefined, { class: "journal-day" });
-    body.append(journalDayHeading(group, columns.length + 1));
+    if (group.day) body.append(journalDayHeading(group, columns.length + 1));
     for (const entry of group.entries) {
       const row = node("tr");
       row.dataset.date = entry.date;
@@ -1566,7 +1566,17 @@ function configureSelection(format) {
     }
   }
   if (journal) {
-    dialog("Filtrer le journal", [filters], (form) => {
+    const sort = choice("Trier par", "order", [
+      ["date", "Date · plus anciennes en premier"],
+      ["-date", "Date · plus récentes en premier"],
+      ["name", "Tâche · A à Z"],
+      ["-name", "Tâche · Z à A"],
+      ["duration", "Durée · plus courtes en premier"],
+      ["-duration", "Durée · plus longues en premier"],
+      ["status", "Statut · A à Z"],
+      ["-status", "Statut · Z à A"],
+    ], "date");
+    dialog("Trier et filtrer", [sort, filters], (form) => {
       const values = Object.fromEntries(form);
       const range = exportPeriod(values);
       if (project !== configuredProject) throw new Error("Le projet ouvert a changé.");
@@ -1574,8 +1584,8 @@ function configureSelection(format) {
         throw new Error("Choisissez un autre filtre de tag.");
       const labels = [];
       if (range.start) labels.push(timelineLabel(range.start, range.end));
-      for (const name of ["author", "status", "source", "journalTag"]) {
-        if (values[name])
+      for (const name of ["order", "author", "status", "source", "journalTag"]) {
+        if (values[name] && !(name === "order" && values.order === "date"))
           labels.push($("form").elements.namedItem(name).selectedOptions[0].textContent);
       }
       view = { ...values, label: labels.join(" · ") };

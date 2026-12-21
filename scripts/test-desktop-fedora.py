@@ -198,9 +198,15 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   wait_for(lambda:not find('entry','Texte à rechercher'))
   print('Recherche au clavier, accents et navigation vérifiés.')
   def open_filters():
-   target=wait_for(lambda:next((n for n in walk(app()) if n.get_name()=='Filtrer le journal'),None))
+   target=wait_for(lambda:next((n for n in walk(app()) if n.get_name()=='Trier et filtrer'),None))
    assert target.get_action_iface().do_action(0)
    wait_for(lambda:find('button','Appliquer'))
+  open_filters()
+  select_field('Trier par',5)
+  click('Appliquer')
+  wait_for(lambda:find('button','Réinitialiser'))
+  ordered=[accessible_label(n).lower() for n in walk(app())]
+  assert next(i for i,t in enumerate(ordered) if 'feat: manual' in t)<next(i for i,t in enumerate(ordered) if 'tâche vérifiée' in t)
   open_filters()
   select_field('Statut',2)
   select_field('Source',2)
@@ -209,7 +215,7 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   assert any('Total de la sélection : 0h 45m' in accessible_label(n) for n in walk(app()))
   click('Réinitialiser')
   wait_for(lambda:entry_editor('tâche vérifiée'))
-  print('Filtres combinés, total et réinitialisation vérifiés.')
+  print('Tri global, filtres combinés, total et réinitialisation vérifiés.')
   for label in ['Mode système','Mode sombre','Mode clair','Mode sombre']:
    menu('Affichage','Thème',label)
    wait_for(lambda:any(Atspi.Text.get_text(n,0,-1)==label

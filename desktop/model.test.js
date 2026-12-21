@@ -334,3 +334,18 @@ test("journal search matches literal text and preserves original offsets", () =>
   assert.deepEqual(journalMatcher("[.*]")("📝 [.*]"), [[3, 7]]);
   assert.deepEqual(journalMatcher("absent")("Titre"), []);
 });
+
+test("journal view sorts across days without changing the chronological export", () => {
+  const a = { date: "2026-11-01", name: "Tâche 10", duration: "120", status: "Done" };
+  const b = { date: "2026-11-02", name: "Tâche 2", duration: 30, status: "WIP" };
+  const c = { date: "2026-11-02T12:00Z", source: "issue", duration: 0 };
+  const entries = [a, b, c];
+  assert.deepEqual(groupEntries(entries, "-date").map(g => g.entries), [[c, b], [a]]);
+  assert.deepEqual(groupEntries(entries, "duration")[0].entries, [b, a, c]);
+  assert.deepEqual(groupEntries(entries, "-duration")[0].entries, [a, b, c]);
+  assert.deepEqual(groupEntries([a, b], "name")[0].entries, [b, a]);
+  assert.deepEqual(groupEntries([a, b], "-status")[0].entries, [b, a]);
+  assert.deepEqual(groupEntries(exportEntries(entries, { status: "wip" }), "name")[0].entries, [b]);
+  assert.deepEqual(entries, [a, b, c]);
+  assert.deepEqual(groupEntries(entries).map(g => g.entries), [[a], [b, c]]);
+});
