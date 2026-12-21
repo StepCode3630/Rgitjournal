@@ -240,6 +240,13 @@ Au-dessus du journal, à droite, le graphique ouvre
 **Statistiques** et le bouton **?** ouvre **Aide**. Pour exporter un rapport,
 ouvrir **Fichier → Exporter** et choisir **En PDF**, **En Markdown** ou **En CSV**.
 
+Le bouton **Filtrer le journal**, à côté de la loupe, permet de combiner période
+UTC, auteur, statut et tag si les tags sont activés, ainsi que la source.
+**Réinitialiser** rétablit le journal complet.
+La recherche, le total affiché et l’impression suivent la vue. Les statistiques
+et les exports conservent leurs propres réglages. Ces choix de vue restent
+temporaires et ne sont pas enregistrés dans le projet.
+
 La loupe ou **Édition → Rechercher dans le journal** ouvre la recherche
 avec **Ctrl+F** (**Cmd+F** sur Mac). Chaque entrée compte une fois, même si
 plusieurs cellules correspondent. La recherche ignore la casse et les accents

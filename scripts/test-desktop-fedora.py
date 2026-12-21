@@ -197,6 +197,19 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   search_key(b'Escape')
   wait_for(lambda:not find('entry','Texte à rechercher'))
   print('Recherche au clavier, accents et navigation vérifiés.')
+  def open_filters():
+   target=wait_for(lambda:next((n for n in walk(app()) if n.get_name()=='Filtrer le journal'),None))
+   assert target.get_action_iface().do_action(0)
+   wait_for(lambda:find('button','Appliquer'))
+  open_filters()
+  select_field('Statut',2)
+  select_field('Source',2)
+  click('Appliquer')
+  wait_for(lambda:entry_editor('feat: manual') and not entry_editor('tâche vérifiée'))
+  assert any('Total de la sélection : 0h 45m' in accessible_label(n) for n in walk(app()))
+  click('Réinitialiser')
+  wait_for(lambda:entry_editor('tâche vérifiée'))
+  print('Filtres combinés, total et réinitialisation vérifiés.')
   for label in ['Mode système','Mode sombre','Mode clair','Mode sombre']:
    menu('Affichage','Thème',label)
    wait_for(lambda:any(Atspi.Text.get_text(n,0,-1)==label

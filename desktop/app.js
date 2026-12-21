@@ -22,6 +22,7 @@ import {
 import { condenseDescription } from "./description-filter.js";
 const invoke = (...args) => window.__TAURI__.core.invoke(...args);
 const $ = (id) => document.getElementById(id);
+let view = {};
 let project = null,
   entries = [],
   repositoryHead = null,
@@ -521,16 +522,22 @@ function render() {
   $("welcome-actions").hidden = !!project;
   $("journal-stats").disabled = !project;
   $("find").disabled = !project;
+  $("view-options").disabled = !project;
+  const visible = view.label ? exportEntries(entries, view) : entries;
+  $("view-summary").hidden = !view.label;
+  $("view-label").textContent = $("view-label").title = view.label
+    ? `${visible.length} / ${entries.length} · ${view.label}`
+    : "";
   $("journal").replaceChildren();
   journalRows.clear();
   results = [];
-  if (!entries.length && !findBar.hidden) searchJournal();
+  if (!visible.length && !findBar.hidden) searchJournal();
   if (!project) return;
-  if (!entries.length) {
+  if (!visible.length) {
     $("journal").append(
       node(
         "p",
-        "Aucune entrée dans ce journal. Ajoutez une entrée ou actualisez après un commit.",
+        entries.length ? "Aucune entrée ne correspond aux filtres." : "Aucune entrée dans ce journal. Ajoutez une entrée ou actualisez après un commit.",
         { class: "journal-empty" },
       ),
     );
@@ -550,7 +557,7 @@ function render() {
   hr.append(node("th", "Actions", { class: "row-actions" }));
   head.append(hr);
   table.append(head);
-  for (const group of groupEntries(entries)) {
+  for (const group of groupEntries(visible)) {
     const body = node("tbody", undefined, { class: "journal-day" });
     body.append(journalDayHeading(group, columns.length + 1));
     for (const entry of group.entries) {
@@ -648,11 +655,11 @@ function render() {
     }
     table.append(body);
   }
-  const total = entries.reduce((n, e) => n + Number(e.duration || 0), 0);
+  const total = visible.reduce((n, e) => n + Number(e.duration || 0), 0);
   const footer = node("tfoot");
   footer.append(
     journalTotal(
-      `Total du projet : ${Math.floor(total / 60)}h ${total % 60}m`,
+      `Total ${visible.length === entries.length ? "du projet" : "de la sélection"} : ${Math.floor(total / 60)}h ${total % 60}m`,
       columns.length + 1,
     ),
   );
@@ -678,6 +685,7 @@ async function refresh() {
 }
 async function accept(p) {
   if (p) {
+    view = {};
     if (!findBar.hidden) closeSearch();
     project = p;
     await refresh();
@@ -975,13 +983,13 @@ const actions = {
       },
     );
   },
-  "configure-export": () => configureExport(),
+  "configure-export": () => configureSelection(),
   "configure-advanced": configureAdvanced,
   preferences: () => showPreferences(true),
   "github-token": () => showPreferences(false),
-  csv: () => configureExport("csv"),
-  markdown: () => configureExport("md"),
-  pdf: () => configureExport("pdf"),
+  csv: () => configureSelection("csv"),
+  markdown: () => configureSelection("md"),
+  pdf: () => configureSelection("pdf"),
   print: () => {
     if (project) window.print();
   },
@@ -1021,7 +1029,7 @@ function statisticsEntries(list) {
     );
     button.onclick = () => {
       const row = journalRows.get(entry);
-      if (!row) return;
+      if (!row) return entryDetails(entry, journalColumns());
       $("modal").close();
       if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
       row.focus({ preventScroll: true });
@@ -1349,11 +1357,12 @@ function pdfPreview() {
   return { panel, reset, load };
 }
 
-function configureExport(format) {
+function configureSelection(format) {
   if (!project)
     throw new Error("Ouvrez un projet pour configurer ses exports.");
   const configuredProject = project;
-  const saved = project.exportOptions ?? {};
+  const journal = format === "journal";
+  const saved = journal ? view : project.exportOptions ?? {};
   const columns = exportColumns();
   const chosen = new Set(
     selectedColumns(columns, saved.columns).map((column) => column.key),
@@ -1439,6 +1448,42 @@ function configureExport(format) {
           "",
         )
       : null;
+  const filters = section(
+    "Filtres",
+    date,
+    reference,
+    start,
+    end,
+    choice(
+      "Auteur",
+      "author",
+      [["", "Tous"], ...authors.map((author) => [author, author])],
+      "",
+    ),
+    choice(
+      "Statut",
+      "status",
+      [
+        ["", "Tous"],
+        ["done", "Done"],
+        ["wip", "WIP"],
+        ["other", "Autre / non renseigné"],
+      ],
+      "",
+    ),
+    choice(
+      "Source",
+      "source",
+      [
+        ["", "Toutes"],
+        ["commit", "Commits Git"],
+        ["manual", "Entrées manuelles"],
+        ["github", "Commentaires GitHub"],
+      ],
+      "",
+    ),
+    ...(tag ? [tag] : []),
+  );
   const preview = node("p", "", { role: "status", class: "export-preview" });
   function readOptions(form) {
     const {
@@ -1505,7 +1550,7 @@ function configureExport(format) {
       const dates = range.start
         ? ` · Du ${range.start} au ${range.end} (UTC)`
         : "";
-      const parts = [`${count} entrée(s) à exporter${dates}`];
+      const parts = [journal ? `${count} / ${entries.length} entrées${dates}` : `${count} entrée(s) à exporter${dates}`];
       for (const name of ["author", "status", "source", "journalTag"]) {
         if (!values[name]) continue;
         const selected = $("form").elements.namedItem(name).selectedOptions[0];
@@ -1520,6 +1565,27 @@ function configureExport(format) {
       preview.textContent = error.message;
     }
   }
+  if (journal) {
+    dialog("Filtrer le journal", [filters], (form) => {
+      const values = Object.fromEntries(form);
+      const range = exportPeriod(values);
+      if (project !== configuredProject) throw new Error("Le projet ouvert a changé.");
+      if (unavailableTagFilter(values.journalTag))
+        throw new Error("Choisissez un autre filtre de tag.");
+      const labels = [];
+      if (range.start) labels.push(timelineLabel(range.start, range.end));
+      for (const name of ["author", "status", "source", "journalTag"]) {
+        if (values[name])
+          labels.push($("form").elements.namedItem(name).selectedOptions[0].textContent);
+      }
+      view = { ...values, label: labels.join(" · ") };
+      $("journal").scrollTop = 0;
+      render();
+    }, { context: preview, label: "Appliquer" });
+    $("fields").oninput = updatePreview;
+    updatePreview();
+    return;
+  }
   dialog(
     format ? `Exporter en ${exportLabels[format]}` : "Structure Export",
     [
@@ -1529,42 +1595,7 @@ function configureExport(format) {
           ? "Les changements ci-dessous s’appliquent à cet export."
           : "Ces réglages s’appliquent aux commandes de Fichier → Exporter.",
       ),
-      section(
-        "Filtres",
-        date,
-        reference,
-        start,
-        end,
-        choice(
-          "Auteur",
-          "author",
-          [["", "Tous"], ...authors.map((author) => [author, author])],
-          "",
-        ),
-        choice(
-          "Statut",
-          "status",
-          [
-            ["", "Tous"],
-            ["done", "Done"],
-            ["wip", "WIP"],
-            ["other", "Autre / non renseigné"],
-          ],
-          "",
-        ),
-        choice(
-          "Source",
-          "source",
-          [
-            ["", "Toutes"],
-            ["commit", "Commits Git"],
-            ["manual", "Entrées manuelles"],
-            ["github", "Commentaires GitHub"],
-          ],
-          "",
-        ),
-        ...(tag ? [tag] : []),
-      ),
+      filters,
       section(
         "Contenu",
         ...columns.map((column) =>
@@ -1890,6 +1921,13 @@ $("cancel").onclick = () => $("modal").close();
 $("add").onclick = actions.add;
 $("welcome-open").onclick = () => run(actions.open);
 $("welcome-new").onclick = () => run(actions.new);
+$("view-options").onclick = () => run(() => configureSelection("journal"));
+$("view-reset").onclick = () => {
+  view = {};
+  $("journal").scrollTop = 0;
+  render();
+  $("view-options").focus();
+};
 $("journal-stats").onclick = () => run(actions.stats);
 $("journal-help").onclick = () => run(actions.help);
 const findBar = $("find-bar");
