@@ -178,6 +178,25 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   assert json.loads(project.read_text())['exceptions'][0]['status']=='WIP'
   assert json.loads(project.read_text())['exceptions'][0]['date']==saved['date']
   print('Modification et persistance validées.')
+  def search_key(key):
+   xdo.xdo_send_keysequence_window(xd,0,key,12000)
+  def check_count(label):
+   wait_for(lambda:any(accessible_label(n)==label for n in walk(app())),label)
+  search_key(b'ctrl+f')
+  wait_for(lambda:find('entry','Texte à rechercher'))
+  type_text('verifiee')
+  check_count('1 / 1')
+  type_text('description')
+  check_count('1 / 2')
+  search_key(b'Return')
+  check_count('2 / 2')
+  search_key(b'shift+Return')
+  check_count('1 / 2')
+  type_text('introuvable')
+  check_count('Aucun résultat')
+  search_key(b'Escape')
+  wait_for(lambda:not find('entry','Texte à rechercher'))
+  print('Recherche au clavier, accents et navigation vérifiés.')
   for label in ['Mode système','Mode sombre','Mode clair','Mode sombre']:
    menu('Affichage','Thème',label)
    wait_for(lambda:any(Atspi.Text.get_text(n,0,-1)==label
@@ -231,6 +250,11 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   wait_for(lambda:bounds(heading).width>0 and bounds(help_button).x < help_rect.x)
   assert_editor_alignment()
   assert_day_groups()
+  click('Rechercher dans le journal')
+  type_text('deuxieme')
+  check_count('1 / 1')
+  wait_for(lambda:any('Deuxième' in accessible_label(n) for n in walk(app())))
+  click('Fermer la recherche')
   print('Date et durée avant les tâches de chaque journée vérifiées dans les deux vues.')
   print('Boutons Modifier alignés avec et sans lien, en vue normale et compacte.')
   xdo.xdo_send_keysequence_window(xd,0,b'ctrl+plus',12000)

@@ -388,6 +388,8 @@ fn main() {
                     &PredefinedMenuItem::copy(app, None)?,
                     &PredefinedMenuItem::paste(app, None)?,
                     &PredefinedMenuItem::select_all(app, None)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &item("find", "Rechercher dans le journal…", Some("CmdOrCtrl+F"))?,
                 ],
             )?;
             let theme = Submenu::with_items(

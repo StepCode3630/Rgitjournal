@@ -11,6 +11,7 @@ import {
   entryDateIso,
   gitHost,
   journalSummary,
+  journalMatcher,
   statisticsPeriod,
   durationTimeline,
   minutesLabel,
@@ -325,4 +326,11 @@ test("exports combine tags with the existing filters and support untagged rows",
   );
   assert.deepEqual(exportEntries(entries, { journalTag: "@none" }), [untagged]);
   assert.deepEqual(exportEntries(entries), entries);
+});
+
+test("journal search matches literal text and preserves original offsets", () => {
+  assert.equal(journalMatcher("  "), null);
+  assert.deepEqual(journalMatcher(" TACHE ")("Tâche ta\u0302che"), [[0, 5], [6, 12]]);
+  assert.deepEqual(journalMatcher("[.*]")("📝 [.*]"), [[3, 7]]);
+  assert.deepEqual(journalMatcher("absent")("Titre"), []);
 });

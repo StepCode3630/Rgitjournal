@@ -13,6 +13,7 @@ import {
   entryDateIso,
   gitHost,
   journalSummary,
+  journalMatcher,
   hasDeclaredDuration,
   statisticsPeriod,
   durationTimeline,
@@ -519,8 +520,11 @@ function render() {
   $("add").hidden = !project;
   $("welcome-actions").hidden = !!project;
   $("journal-stats").disabled = !project;
+  $("find").disabled = !project;
   $("journal").replaceChildren();
   journalRows.clear();
+  results = [];
+  if (!entries.length && !findBar.hidden) searchJournal();
   if (!project) return;
   if (!entries.length) {
     $("journal").append(
@@ -654,6 +658,7 @@ function render() {
   );
   table.append(footer);
   $("journal").append(table);
+  if (!findBar.hidden) searchJournal();
 }
 async function refresh() {
   if (!project) return;
@@ -673,6 +678,7 @@ async function refresh() {
 }
 async function accept(p) {
   if (p) {
+    if (!findBar.hidden) closeSearch();
     project = p;
     await refresh();
   }
@@ -894,6 +900,16 @@ async function showPreferences(includeAppearance) {
 }
 
 const actions = {
+  find: () => {
+    if (!project || document.querySelector("dialog[open]")) return;
+    if (findBar.hidden) {
+      findBar.hidden = false;
+      $("find").setAttribute("aria-expanded", "true");
+      searchJournal();
+    }
+    query.focus();
+    query.select();
+  },
   add: () => {
     if (project) edit();
   },
@@ -1876,9 +1892,108 @@ $("welcome-open").onclick = () => run(actions.open);
 $("welcome-new").onclick = () => run(actions.new);
 $("journal-stats").onclick = () => run(actions.stats);
 $("journal-help").onclick = () => run(actions.help);
+const findBar = $("find-bar");
+const query = $("find-query");
+let results = [];
+let current = -1;
+
+function navigateResults(step) {
+  results[current]?.classList.remove("find-current");
+  if (!results.length) return;
+  current = (current + step + results.length) % results.length;
+  const row = results[current];
+  row.classList.add("find-current");
+  $("find-count").textContent = `${current + 1} / ${results.length}`;
+  const hit = [...row.querySelectorAll("mark")].find((el) => el.getClientRects().length);
+  (hit ?? row).scrollIntoView({ block: "center", inline: "nearest" });
+}
+
+function searchJournal() {
+  for (const row of results) {
+    row.classList.remove("find-current");
+    row.querySelector(".find-excerpt")?.remove();
+    for (const mark of row.querySelectorAll("mark"))
+      mark.replaceWith(document.createTextNode(mark.textContent));
+    row.normalize();
+  }
+  results = [];
+  current = -1;
+  const match = journalMatcher(query.value);
+  if (match) {
+    for (const row of journalRows.values()) {
+      const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      const hits = [];
+      while (walker.nextNode()) {
+        const text = walker.currentNode;
+        if (text.parentElement.closest(".row-actions")) continue;
+        const ranges = match(text.data);
+        if (ranges.length) hits.push({ text, ranges });
+      }
+      if (!hits.length) continue;
+      results.push(row);
+      const summary = row.querySelector(".journal-compact");
+      if (!summary.contains(hits[0].text)) {
+        const { text, ranges: [[start, end]] } = hits[0];
+        const excerpt = node("div", undefined, { class: "find-excerpt" });
+        excerpt.append(
+          (start > 30 ? "…" : "") + text.data.slice(Math.max(0, start - 30), start),
+          node("mark", text.data.slice(start, end)),
+          text.data.slice(end, end + 40) + (end + 40 < text.length ? "…" : ""),
+        );
+        summary.append(excerpt);
+      }
+      for (const { text, ranges } of hits) {
+        const fragment = document.createDocumentFragment();
+        let offset = 0;
+        for (const [start, end] of ranges) {
+          fragment.append(text.data.slice(offset, start), node("mark", text.data.slice(start, end)));
+          offset = end;
+        }
+        fragment.append(text.data.slice(offset));
+        text.replaceWith(fragment);
+      }
+    }
+  }
+  $("find-prev").disabled = $("find-next").disabled = !results.length;
+  $("find-count").textContent = match ? "Aucun résultat" : "";
+  navigateResults(1);
+}
+
+function closeSearch() {
+  findBar.hidden = true;
+  $("find").setAttribute("aria-expanded", "false");
+  query.value = "";
+  searchJournal();
+  $("find").focus();
+}
+
+$("find").onclick = () => findBar.hidden ? actions.find() : closeSearch();
+$("find-close").onclick = closeSearch;
+$("find-prev").onclick = () => navigateResults(-1);
+$("find-next").onclick = () => navigateResults(1);
+query.oninput = searchJournal;
+query.onkeydown = (event) => {
+  if (event.key === "Enter" && !event.isComposing) {
+    event.preventDefault();
+    navigateResults(event.shiftKey ? -1 : 1);
+  }
+};
+
 let zoom = 1;
 document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !event.isComposing && !findBar.hidden &&
+      !document.querySelector("dialog[open]")) {
+    event.preventDefault();
+    closeSearch();
+    return;
+  }
   if (!(event.ctrlKey || event.metaKey)) return;
+  if (event.key.toLowerCase() === "f" && !event.shiftKey && !event.altKey &&
+      !(event.ctrlKey && event.metaKey)) {
+    event.preventDefault();
+    actions.find();
+    return;
+  }
   const key = event.key.toLowerCase();
   const action = {
     n: "new",

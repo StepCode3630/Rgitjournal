@@ -240,6 +240,13 @@ Au-dessus du journal, à droite, le graphique ouvre
 **Statistiques** et le bouton **?** ouvre **Aide**. Pour exporter un rapport,
 ouvrir **Fichier → Exporter** et choisir **En PDF**, **En Markdown** ou **En CSV**.
 
+La loupe ou **Édition → Rechercher dans le journal** ouvre la recherche
+avec **Ctrl+F** (**Cmd+F** sur Mac). Chaque entrée compte une fois, même si
+plusieurs cellules correspondent. La recherche ignore la casse et les accents
+et porte sur les textes du tableau, y compris les colonnes masquées en vue
+compacte. **Entrée** et **Maj+Entrée** parcourent les résultats en boucle.
+**Échap** ferme la barre. La recherche ne filtre ni le tableau ni les exports.
+
 Dans **Affichage → Thème**, choisir **Mode clair** (par défaut), **Mode sombre**
 ou **Mode système**. Le mode système suit l’apparence détectée par la vue web.
 Le choix est mémorisé pour les prochains lancements. L’impression utilise le thème clair.
@@ -611,6 +618,7 @@ node src/cli.js --help
 | `Cmd/Ctrl + N`                                  | Nouveau projet                   |
 | `Cmd/Ctrl + O`                                  | Ouvrir un projet                 |
 | `Cmd/Ctrl + S`                                  | Enregistrer                      |
+| `Cmd/Ctrl + F`                                  | Rechercher dans le journal      |
 | `Cmd/Ctrl + E`                                  | Exporter en PDF                  |
 | `Cmd/Ctrl + Shift + E`                          | Exporter en CSV                  |
 | `Cmd/Ctrl + P`                                  | Imprimer                         |

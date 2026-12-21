@@ -403,3 +403,29 @@ export function markdown(
     "",
   ].join("\n");
 }
+
+export function journalMatcher(query) {
+  const fold = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const needle = fold(query.trim());
+  if (!needle) return null;
+  return (text) => {
+    const normalized = fold(text);
+    if (!normalized.includes(needle)) return [];
+    // Les accents décomposés changent les positions dans le texte original.
+    const offsets = [];
+    if (normalized.length !== text.length) {
+      for (const { index, 0: cluster } of text.matchAll(/\P{M}\p{M}*/gu)) {
+        for (let i = 0; i < fold(cluster).length; i++) offsets.push(index);
+      }
+      offsets.push(text.length);
+    }
+    const ranges = [];
+    let start = normalized.indexOf(needle);
+    while (start !== -1) {
+      const end = start + needle.length;
+      ranges.push([offsets[start] ?? start, offsets[end] ?? end]);
+      start = normalized.indexOf(needle, end);
+    }
+    return ranges;
+  };
+}
