@@ -707,9 +707,12 @@ async function accept(p) {
   }
 }
 function edit(entry = {}) {
+  const partial = !!entry.sha && project.includeUntimedCommits === true;
   const columns = project.columns.filter((c) => c.field);
   if (!columns.some((c) => c.field === "status"))
     columns.push({ label: "Statut", field: "status" });
+  if (partial && !columns.some((c) => c.field === "duration"))
+    columns.push({ label: "Durée", field: "duration" });
   const fields = columns.map((c) => {
     let value = entry[c.field] ?? "";
     if (c.field === "date") {
@@ -765,8 +768,8 @@ function edit(entry = {}) {
           type: "radio",
           name: "status",
           value: option,
-          required: "",
         });
+        input.required = !partial;
         input.checked = value === option;
         label.append(input, node("span", option));
         statusField.append(label);
@@ -844,7 +847,8 @@ function edit(entry = {}) {
       delete values._entryDay;
       delete values._entryTime;
       delete values._taskPrefix;
-      if ("duration" in values) values.duration = Number(values.duration) || 0;
+      if ("duration" in values)
+        values.duration = partial && values.duration === "" ? null : Number(values.duration);
       project = await invoke("update_entry", { entry, values, tagEdit });
       await refresh();
     },

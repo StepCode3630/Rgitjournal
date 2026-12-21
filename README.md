@@ -380,6 +380,12 @@ réglages du fichier `.gitj`.
 - `includeBots` autorise les auteurs dont le nom finit par `[bot]`, dans les
   limites du filtre des auteurs.
 
+Avec l’historique sans durée activé, **Modifier** permet de compléter un commit
+en plusieurs fois. Une durée vide reste inconnue. Les corrections sont stockées
+dans les exceptions du projet, sans réécrire Git. Si vous désactivez l’option,
+les commits sans durée positive dans leur message sont de nouveau masqués,
+même après correction. Les corrections restent enregistrées.
+
 La date de début et les exclusions restent prioritaires. Vérifiez les options
 avant de partager un journal généré automatiquement.
 

@@ -85,6 +85,7 @@ impl Session {
             .as_array()
             .ok_or("Colonnes invalides")?
             .clone();
+        let partial = project["includeUntimedCommits"] == true && entry["sha"].is_string();
         let mut patch = if entry["id"].is_string() {
             project["exceptions"]
                 .as_array()
@@ -96,6 +97,14 @@ impl Session {
         } else {
             json!({"id":uuid::Uuid::new_v4().to_string(),"type":"commitless","author":project["me"]})
         };
+        if partial {
+            // Une exception remplace toute la ligne, y compris les colonnes masquées.
+            for key in ["name", "description", "date", "duration", "status"] {
+                if let Some(value) = values.get(key).or_else(|| entry.get(key)) {
+                    patch[key] = value.clone();
+                }
+            }
+        }
         for column in columns {
             if let Some(field) = column["field"].as_str() {
                 if let Some(value) = values.get(field) {
@@ -109,7 +118,7 @@ impl Session {
         }
         let date = patch["date"].as_str().ok_or("Date requise")?;
         chrono_date(date)?;
-        if let Some(duration) = patch.get("duration") {
+        if let Some(duration) = patch.get("duration").filter(|v| !partial || !v.is_null()) {
             if !duration.is_number() || duration.as_f64().is_none_or(|n| !n.is_finite()) {
                 return Err("Durée invalide".into());
             }
@@ -225,6 +234,29 @@ mod tests {
         let mut session = Session::new(dir.join("config/settings.json"), None).unwrap();
         session.open(&file).unwrap();
         (session, file)
+    }
+    #[test]
+    fn partial_commit_keeps_missing_duration_and_hidden_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut s, file) = prepare(dir.path());
+        let mut project = s.project.clone().unwrap();
+        project["includeUntimedCommits"] = json!(true);
+        project["columns"] = json!([{"field":"name","source":"name","label":"Tâche"}]);
+        s.replace(project).unwrap();
+        let entry = json!({"sha":"a".repeat(40),"date":"2026-01-01","description":"Texte","duration":null,"status":""});
+        let p = s
+            .update(&entry, &json!({"name":"Titre","duration":null}), None)
+            .unwrap();
+        let patch = &p["exceptions"][0];
+        assert_eq!(patch["description"], "Texte");
+        assert_eq!(patch["status"], "");
+        assert_eq!(patch.get("duration"), Some(&Value::Null));
+        s.update(patch, &json!({"duration":0,"status":"Done"}), None)
+            .unwrap();
+        let saved = project::load(&file).unwrap();
+        assert_eq!(saved["exceptions"].as_array().unwrap().len(), 1);
+        assert_eq!(saved["exceptions"][0]["duration"], 0);
+        assert_eq!(saved["exceptions"][0]["status"], "Done");
     }
     #[test]
     fn autosave_manual_edit_delete_and_restart() {
