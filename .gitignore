@@ -20,3 +20,6 @@ target/
 
 # Generated Tauri schemas
 /src-tauri/gen/
+
+#AI
+.agents
