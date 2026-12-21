@@ -239,6 +239,9 @@ accès aux mêmes parcours que le menu **Fichier**.
 Au-dessus du journal, à droite, le graphique ouvre
 **Statistiques** et le bouton **?** ouvre **Aide**. Pour exporter un rapport,
 ouvrir **Fichier → Exporter** et choisir **En PDF**, **En Markdown** ou **En CSV**.
+Le nom proposé reprend celui du fichier projet. Par exemple, `Équipe.v2.gitj`
+donne `Équipe.v2.pdf`, `Équipe.v2.md` ou `Équipe.v2.csv`. Vous pouvez le modifier
+avant l’enregistrement.
 
 Le bouton **Trier et filtrer**, à côté de la loupe, permet de combiner période
 UTC, auteur, statut, source et tag si les tags sont activés. Le tri par date

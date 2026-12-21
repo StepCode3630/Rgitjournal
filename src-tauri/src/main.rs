@@ -279,13 +279,7 @@ async fn export_file(
     table: Value,
     title: String,
 ) -> Result<Option<String>> {
-    let directory = state
-        .lock()
-        .map_err(|e| e.to_string())?
-        .path
-        .as_ref()
-        .and_then(|p| p.parent())
-        .map(|p| p.to_path_buf());
+    let project_path = state.lock().map_err(|e| e.to_string())?.path.clone();
     durable(move || {
         if !["csv", "pdf", "md"].contains(&format.as_str()) {
             return Err("Format invalide".into());
@@ -297,12 +291,17 @@ async fn export_file(
         };
         let mut dialog =
             rfd::FileDialog::new().set_title(format!("Exporter le journal en {label}"));
-        if let Some(directory) = directory {
+        let project_path = project_path.as_deref();
+        let stem = project_path
+            .and_then(|path| path.file_stem())
+            .unwrap_or_else(|| "journal".as_ref())
+            .to_string_lossy();
+        if let Some(directory) = project_path.and_then(|path| path.parent()) {
             dialog = dialog.set_directory(directory);
         }
         let Some(path) = dialog
             .add_filter(&label, &[format.as_str()])
-            .set_file_name(format!("journal.{format}"))
+            .set_file_name(format!("{stem}.{format}"))
             .save_file()
         else {
             return Ok(None);

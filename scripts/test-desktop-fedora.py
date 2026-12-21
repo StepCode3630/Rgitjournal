@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
  git('-c','core.hooksPath='+str(repo),'-c','commit.gpgsign=false','-c','user.name=Test','-c','user.email=test@example.invalid','commit','--allow-empty','-m','Tâche vérifiée [30m done] [[T]]\nDescription <script>data</script>\nDeuxième ligne',
      env={**os.environ,'GIT_AUTHOR_DATE':'2024-01-15T12:00:00Z','GIT_COMMITTER_DATE':'2024-01-15T12:00:00Z'})
  p={'projectName':'Essai Fedora','me':'Test','journalStartDate':None,'exceptions':[],'columns':[{'label':'Date','source':'date','format':'date','field':'date'},{'label':'Tâche','source':'name','field':'name'},{'label':'Description','source':'description','field':'description'},{'label':'Durée','source':'duration','format':'duration','field':'duration'},{'label':'Statut','source':'status','field':'status'}]}
- project=repo/'essai.gitj';project.write_text(json.dumps(p))
+ project=repo/'Équipe test.v2.gitj';project.write_text(json.dumps(p))
  env={**os.environ,'XDG_CONFIG_HOME':str(d/'config'),'XDG_DATA_HOME':str(d/'data'),'GDK_BACKEND':'x11','GTK_MODULES':'gail:atk-bridge'}
  proc=subprocess.Popen([str(executable),project.as_uri()],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
  def app():
@@ -421,7 +421,7 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
    native=wait_for(lambda:native_dialog('Exporter le journal en '+label))
    save=next(n for n in walk(native) if n.get_role_name()=='button' and n.get_name() in ['Save','Enregistrer'])
    assert save.get_action_iface().do_action(0)
-   output=repo/('journal.'+extension)
+   output=project.with_suffix('.'+extension)
    wait_for(lambda:output.exists() and output.stat().st_size>0)
    if extension=='csv':
     data=output.read_bytes()
@@ -506,7 +506,7 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   print('Création du projet et lien GitLab pour le commit local validés.')
   time.sleep(.3);menu('Fichier','Ouvrir un projet…')
   native=wait_for(lambda:native_dialog('Projet RGitJournal'))
-  item=wait_for(lambda:next((n for n in walk(native) if n.get_name()=='essai.gitj'),None))
+  item=wait_for(lambda:next((n for n in walk(native) if n.get_name()==project.name),None))
   rect=Atspi.Component.get_extents(item,Atspi.CoordType.SCREEN)
   xdo.xdo_move_mouse(xd,rect.x+rect.width//2,rect.y+rect.height//2,0);xdo.xdo_click_window(xd,0,1)
   opening=next(n for n in walk(native) if n.get_role_name()=='button' and n.get_name() in ['Open','Ouvrir']);opening.get_action_iface().do_action(0)
