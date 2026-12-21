@@ -336,6 +336,15 @@ export function exportEntries(entries, options = {}) {
     const status = entryStatus(entry);
     const author = Array.isArray(entry.author) ? entry.author : [entry.author];
     const source = entrySource(entry);
+    if (options.completeness) {
+      const timed = hasDeclaredDuration(entry);
+      const filter = options.completeness;
+      if (filter === "noDuration" && timed) return false;
+      if (filter === "noStatus" && status) return false;
+      if (filter === "neither" && (timed || status)) return false;
+      if (filter === "incomplete" && timed && status) return false;
+      if (filter === "complete" && !(timed && status)) return false;
+    }
     return (
       (!start || (day >= start && day <= end)) &&
       (!options.author || author.includes(options.author)) &&

@@ -244,8 +244,11 @@ donne `Équipe.v2.pdf`, `Équipe.v2.md` ou `Équipe.v2.csv`. Vous pouvez le modi
 avant l’enregistrement.
 
 Le bouton **Trier et filtrer**, à côté de la loupe, permet de combiner période
-UTC, auteur, statut, source et tag si les tags sont activés. Le tri par date
-conserve les journées et leurs sous-totaux. Les tris par tâche, durée et statut
+UTC, auteur, statut, source et tag si les tags sont activés. Le filtre **Complétude** repère les entrées sans durée, sans statut, sans
+les deux ou avec au moins une valeur manquante. Il permet aussi de ne garder
+que les entrées complètes et figure dans les filtres des exports. Une durée
+explicitement déclarée à zéro et un statut personnalisé comptent comme renseignés.
+Le tri par date conserve les journées et leurs sous-totaux. Les tris par tâche, durée et statut
 classent les entrées de toutes les journées ensemble. Les durées non renseignées
 restent en fin de liste. **Réinitialiser** rétablit le journal chronologique.
 La recherche, le total affiché et l’impression suivent la vue. Les statistiques

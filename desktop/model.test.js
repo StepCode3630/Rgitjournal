@@ -349,3 +349,20 @@ test("journal view sorts across days without changing the chronological export",
   assert.deepEqual(entries, [a, b, c]);
   assert.deepEqual(groupEntries(entries).map(g => g.entries), [[a], [b, c]]);
 });
+
+test("completeness filters distinguish absent values from explicit zero", () => {
+  const entries = [
+    { duration: 0, status: "Done" },
+    { duration: 25, status: " " },
+    { duration: null, status: "WIP" },
+    { source: "issue", duration: 0 },
+  ].map((entry, id) => ({ date: "2026-01-01", id, ...entry }));
+  const ids = (completeness, status) =>
+    exportEntries(entries, { completeness, status }).map(e => e.id);
+  assert.deepEqual(ids("noDuration"), [2, 3]);
+  assert.deepEqual(ids("noStatus"), [1, 3]);
+  assert.deepEqual(ids("neither"), [3]);
+  assert.deepEqual(ids("incomplete"), [1, 2, 3]);
+  assert.deepEqual(ids("complete"), [0]);
+  assert.deepEqual(ids("incomplete", "wip"), [2]);
+});

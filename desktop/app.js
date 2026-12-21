@@ -1503,6 +1503,19 @@ function configureSelection(format) {
       ],
       "",
     ),
+    choice(
+      "Complétude",
+      "completeness",
+      [
+        ["", "Toutes les entrées"],
+        ["noDuration", "Durée manquante"],
+        ["noStatus", "Statut manquant"],
+        ["neither", "Durée et statut manquants"],
+        ["incomplete", "Entrées incomplètes"],
+        ["complete", "Entrées complètes"],
+      ],
+      "",
+    ),
     ...(tag ? [tag] : []),
   );
   const preview = node("p", "", { role: "status", class: "export-preview" });
@@ -1515,6 +1528,7 @@ function configureSelection(format) {
       author,
       status: entryStatus,
       journalTag,
+      completeness,
       source,
       separator,
       orientation,
@@ -1525,6 +1539,7 @@ function configureSelection(format) {
       ...(period === "range" ? { start, end } : {}),
       ...(["week", "month"].includes(period) ? { reference } : {}),
       ...(journalTag ? { journalTag } : {}),
+      ...(completeness ? { completeness } : {}),
       author,
       status: entryStatus,
       source,
@@ -1572,7 +1587,7 @@ function configureSelection(format) {
         ? ` · Du ${range.start} au ${range.end} (UTC)`
         : "";
       const parts = [journal ? `${count} / ${entries.length} entrées${dates}` : `${count} entrée(s) à exporter${dates}`];
-      for (const name of ["author", "status", "source", "journalTag"]) {
+      for (const name of ["author", "status", "source", "completeness", "journalTag"]) {
         if (!values[name]) continue;
         const selected = $("form").elements.namedItem(name).selectedOptions[0];
         parts.push(selected.textContent);
@@ -1605,7 +1620,7 @@ function configureSelection(format) {
         throw new Error("Choisissez un autre filtre de tag.");
       const labels = [];
       if (range.start) labels.push(timelineLabel(range.start, range.end));
-      for (const name of ["order", "author", "status", "source", "journalTag"]) {
+      for (const name of ["order", "author", "status", "source", "completeness", "journalTag"]) {
         if (values[name] && !(name === "order" && values.order === "date"))
           labels.push($("form").elements.namedItem(name).selectedOptions[0].textContent);
       }
