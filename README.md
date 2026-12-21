@@ -537,8 +537,24 @@ dans les réglages du journal.
   avec les liens vers les commits ou commentaires dont l’adresse est disponible.
 - **CSV** — choisir la virgule, le point-virgule ou la tabulation et activer ou
   désactiver la marque UTF-8 (BOM).
-- **PDF** — choisir l’orientation A4 et la répétition des en-têtes sur les pages
-  suivantes.
+- **PDF** — choisir le modèle, l’orientation A4 et la répétition des en-têtes.
+  L’aperçu utilise PDF.js embarqué pour afficher localement le PDF généré.
+  Les flèches changent de page et les boutons − et + ajustent le zoom de
+  l’aperçu sans modifier le fichier. Les changements de réglages actualisent
+  les pages automatiquement.
+
+Le modèle **Standard** résume la sélection puis regroupe les tâches par
+journée UTC. **Professionnel** met en avant les chiffres clés et réserve une
+nouvelle page aux statistiques si elles sont cochées. **Compact** réduit les
+espacements et commence directement par le tableau. Chaque modèle conserve
+les totaux par jour et le total général. Pour masquer la date et l’heure de
+chaque entrée, décocher la colonne Date. Les titres de tâches en couleur
+renvoient au commit ou au commentaire disponible. Si la colonne Tâche est
+masquée, le lien est porté par la description.
+
+Les statistiques PDF présentent des barres de durée par période et type de
+tâche, puis des décomptes par source et statut. Les durées manquantes sont
+signalées. Une entrée qui dépasse une page se poursuit sur la suivante.
 
 Sans réglage, le bureau exporte toutes les entrées et colonnes de son journal.
 Le CSV utilise une virgule, un BOM et des fins de ligne CRLF. Le PDF utilise

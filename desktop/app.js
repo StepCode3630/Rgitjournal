@@ -13,6 +13,7 @@ import {
   entryDateIso,
   gitHost,
   journalSummary,
+  hasDeclaredDuration,
   statisticsPeriod,
   durationTimeline,
   minutesLabel,
@@ -435,10 +436,10 @@ function barChart(title, caption, items, format) {
 }
 const markupLabel = "(balises)";
 
-function journalCellContent(entry, column) {
+function journalCellContent(entry, column, limit) {
   const value = formatCell(entry, column);
   return column.field === "description"
-    ? condenseDescription(value, entry.source)
+    ? condenseDescription(value, entry.source, limit)
     : { value };
 }
 
@@ -1218,6 +1219,120 @@ function unavailableTagFilter(filter) {
 
 const exportLabels = { md: "Markdown", csv: "CSV", pdf: "PDF" };
 
+function pdfPreview() {
+  const panel = node("section", undefined, {
+    class: "pdf-preview",
+    "aria-label": "Aperçu PDF",
+  });
+  const tools = node("div");
+  const sheet = node("div", "Aucune page à afficher", {
+    class: "pdf-sheet",
+    tabindex: "0",
+  });
+  const count = node("span", "", { role: "status" });
+  const scale = node("span", "", { role: "status" });
+  function button(label, symbol, action) {
+    const control = node("button", symbol, {
+      type: "button",
+      "aria-label": label,
+      title: label,
+    });
+    control.onclick = action;
+    return control;
+  }
+  let task,
+    pdf,
+    timer,
+    generation = 0,
+    renderId = 0,
+    page = 1,
+    zoom = 100;
+  const previous = button("Page précédente", "‹", () => show(page - 1));
+  const next = button("Page suivante", "›", () => show(page + 1));
+  const less = button("Réduire", "−", () => {
+    zoom -= 25;
+    show(page);
+  });
+  const more = button("Agrandir", "+", () => {
+    zoom += 25;
+    show(page);
+  });
+  tools.append(previous, count, next, less, scale, more);
+  panel.append(tools, sheet);
+  function controls() {
+    previous.disabled = !pdf || page <= 1;
+    next.disabled = !pdf || page >= pdf.numPages;
+    less.disabled = !pdf || zoom <= 50;
+    more.disabled = !pdf || zoom >= 250;
+    scale.textContent = zoom + " %";
+    count.textContent = pdf ? "Page " + page + " / " + pdf.numPages : "Aperçu";
+  }
+  async function show(number) {
+    const id = ++renderId;
+    page = number;
+    controls();
+    try {
+      const source = await pdf.getPage(page);
+      if (id !== renderId) return;
+      const canvas = node("canvas", undefined, {
+        "aria-label": count.textContent,
+      });
+      const viewport = source.getViewport({ scale: zoom / 50 });
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      canvas.style.width = zoom + "%";
+      await source.render({ canvas, viewport }).promise;
+      if (id !== renderId) return;
+      sheet.replaceChildren(canvas);
+      sheet.scrollTo(0, 0);
+    } catch (error) {
+      if (id === renderId) sheet.textContent = "Aperçu indisponible · " + error;
+    }
+  }
+  function reset() {
+    generation++;
+    renderId++;
+    clearTimeout(timer);
+    task?.destroy();
+    task = pdf = null;
+    sheet.textContent = "Aucune page à afficher";
+    controls();
+  }
+  function load(report) {
+    const id = generation;
+    sheet.textContent = "Préparation de l’aperçu…";
+    timer = setTimeout(async () => {
+      try {
+        const [lib, data] = await Promise.all([
+          import("./pdf.min.mjs"),
+          invoke("preview_pdf", {
+            title: project.projectName,
+            table: report(),
+          }),
+        ]);
+        if (id !== generation) return;
+        lib.GlobalWorkerOptions.workerSrc = new URL(
+          "./pdf.worker.min.mjs",
+          import.meta.url,
+        ).href;
+        task = lib.getDocument({
+          data,
+          isEvalSupported: false,
+          disableFontFace: true,
+        });
+        const document = await task.promise;
+        if (id !== generation) return;
+        pdf = document;
+        await show(Math.min(page, pdf.numPages));
+      } catch (error) {
+        if (id === generation)
+          sheet.textContent = "Aperçu indisponible · " + error;
+      }
+    }, 250);
+  }
+  return { panel, reset, load };
+}
+
 function configureExport(format) {
   if (!project)
     throw new Error("Ouvrez un projet pour configurer ses exports.");
@@ -1309,7 +1424,55 @@ function configureExport(format) {
         )
       : null;
   const preview = node("p", "", { role: "status", class: "export-preview" });
+  function readOptions(form) {
+    const {
+      period,
+      reference,
+      start,
+      end,
+      author,
+      status: entryStatus,
+      journalTag,
+      source,
+      separator,
+      orientation,
+      pdfStyle,
+    } = Object.fromEntries(form);
+    const options = {
+      period,
+      ...(period === "range" ? { start, end } : {}),
+      ...(["week", "month"].includes(period) ? { reference } : {}),
+      ...(journalTag ? { journalTag } : {}),
+      author,
+      status: entryStatus,
+      source,
+      separator,
+      orientation,
+      pdfStyle,
+    };
+    exportPeriod(options);
+    const checked = form.getAll("columns");
+    if (!checked.length) throw new Error("Choisissez au moins une colonne.");
+    if (checked.length !== columns.length) options.columns = checked;
+    for (const name of [
+      "statistics",
+      "heading",
+      "sourceLinks",
+      "bom",
+      "repeatHeaders",
+    ])
+      options[name] = form.has(name);
+    if (project !== configuredProject)
+      throw new Error("Le projet ouvert a changé.");
+    if (unavailableTagFilter(options.journalTag))
+      throw new Error(
+        "Le filtre de tag est indisponible. Choisissez un autre filtre de tag.",
+      );
+    return options;
+  }
+  const pdfView = format === "pdf" ? pdfPreview() : null;
   function updatePreview() {
+    pdfView?.reset();
     const period = date.querySelector("select").value;
     reference.hidden = !["week", "month"].includes(period);
     start.hidden = end.hidden = period !== "range";
@@ -1321,7 +1484,8 @@ function configureExport(format) {
     }
     try {
       const range = exportPeriod(values);
-      const count = exportEntries(entries, values).length;
+      const included = exportEntries(entries, values);
+      const count = included.length;
       const dates = range.start
         ? ` · Du ${range.start} au ${range.end} (UTC)`
         : "";
@@ -1332,6 +1496,10 @@ function configureExport(format) {
         parts.push(selected.textContent);
       }
       preview.textContent = parts.join(" · ");
+      if (pdfView && (count || !entries.length)) {
+        const options = readOptions(new FormData($("form")));
+        pdfView.load(() => exportReport("pdf", options, included));
+      }
     } catch (error) {
       preview.textContent = error.message;
     }
@@ -1422,6 +1590,16 @@ function configureExport(format) {
       formatOptions(
         "pdf",
         choice(
+          "Modèle PDF",
+          "pdfStyle",
+          [
+            ["standard", "Standard"],
+            ["professional", "Professionnel"],
+            ["compact", "Compact"],
+          ],
+          "standard",
+        ),
+        choice(
           "Orientation A4",
           "orientation",
           [
@@ -1438,47 +1616,7 @@ function configureExport(format) {
       ),
     ],
     async (form) => {
-      const {
-        period,
-        reference,
-        start,
-        end,
-        author,
-        status: entryStatus,
-        journalTag,
-        source,
-        separator,
-        orientation,
-      } = Object.fromEntries(form);
-      const options = {
-        period,
-        ...(period === "range" ? { start, end } : {}),
-        ...(["week", "month"].includes(period) ? { reference } : {}),
-        ...(journalTag ? { journalTag } : {}),
-        author,
-        status: entryStatus,
-        source,
-        separator,
-        orientation,
-      };
-      exportPeriod(options);
-      const checked = form.getAll("columns");
-      if (!checked.length) throw new Error("Choisissez au moins une colonne.");
-      if (checked.length !== columns.length) options.columns = checked;
-      for (const name of [
-        "statistics",
-        "heading",
-        "sourceLinks",
-        "bom",
-        "repeatHeaders",
-      ])
-        options[name] = form.has(name);
-      if (project !== configuredProject)
-        throw new Error("Le projet ouvert a changé.");
-      if (unavailableTagFilter(options.journalTag))
-        throw new Error(
-          "Le filtre de tag est indisponible. Choisissez un autre filtre de tag.",
-        );
+      const options = readOptions(form);
       if (format) return exportJournal(format, options);
       project = await invoke("configure_project", {
         project: { ...project, exportOptions: options },
@@ -1487,6 +1625,21 @@ function configureExport(format) {
     },
     { context: preview, label: format ? "Exporter…" : "Enregistrer" },
   );
+  if (pdfView) {
+    const settings = node("div", undefined, { class: "pdf-settings" });
+    settings.append(...$("fields").children);
+    $("fields").append(settings, pdfView.panel);
+    $("modal").classList.add("pdf-dialog");
+    $("modal").addEventListener(
+      "close",
+      () => {
+        $("modal").classList.remove("pdf-dialog");
+        pdfView.reset();
+        $("fields").oninput = null;
+      },
+      { once: true },
+    );
+  }
   $("fields").oninput = updatePreview;
   updatePreview();
 }
@@ -1504,13 +1657,40 @@ function exportReport(format, options, included) {
     rows.push(values);
     links.push(urls);
   }
-  for (const group of groupEntries(included)) {
+  const groups = groupEntries(included);
+  const days = {};
+  let linkColumn = columns.findIndex(
+    (c) => c.field === "name" || c.source === "name",
+  );
+  if (linkColumn < 0)
+    linkColumn = columns.findIndex((c) => c.field === "description");
+  for (const group of groups) {
+    if (format === "pdf")
+      days[rows.length] = [
+        journalDayDate.format(new Date(group.day)),
+        minutesLabel(group.minutes),
+      ];
     for (const entry of group.entries) {
       const values = [];
       const urls = [];
       for (const column of columns) {
-        const content = journalCellContent(entry, column);
-        if (column.field === "description") {
+        const content = journalCellContent(
+          entry,
+          column,
+          format === "pdf" ? Infinity : undefined,
+        );
+        if (
+          format === "pdf" &&
+          column.format === "duration" &&
+          column.source === "duration"
+        ) {
+          values.push(
+            hasDeclaredDuration(entry)
+              ? minutesLabel(Number(entry.duration))
+              : "—",
+          );
+          urls.push(undefined);
+        } else if (column.field === "description") {
           const lines = content.lines.map((segments) =>
             segments
               .map((segment) => (segment.tags ? markupLabel : segment.text))
@@ -1528,9 +1708,10 @@ function exportReport(format, options, included) {
         values.push(entry.url ? "Voir la source" : "");
         urls.push(entry.url);
       }
+      if (format === "pdf" && linkColumn >= 0) urls[linkColumn] = entry.url;
       addRow(values, urls);
     }
-    if (format !== "csv") {
+    if (format === "md") {
       const day = new Date(group.day).toLocaleDateString("fr-FR", {
         weekday: "long",
         day: "2-digit",
@@ -1544,9 +1725,78 @@ function exportReport(format, options, included) {
     }
   }
   const summary = journalSummary(included);
-  if (format !== "csv") {
-    const scope =
-      included.length === entries.length ? "du projet" : "de la sélection";
+  const scope =
+    included.length === entries.length ? "du projet" : "de la sélection";
+  if (format === "pdf") {
+    const range = exportPeriod(options);
+    const start = range.start ?? groups[0]?.day;
+    const end = range.end ?? groups.at(-1)?.day;
+    const charts = [];
+    if (options.statistics) {
+      const durations = (items) =>
+        items.map(({ label, minutes }) => [
+          label,
+          minutesLabel(minutes),
+          minutes,
+        ]);
+      charts.push(
+        [
+          "Durée par période",
+          durations(
+            durationTimeline(
+              summary.days,
+              range,
+              options.period === "month",
+            ).map(({ start, end, minutes }) => ({
+              label: timelineLabel(start, end),
+              minutes,
+            })),
+          ),
+        ],
+        ["Durée par type de tâche", durations(summary.types)],
+        [
+          "Sources",
+          summary.sources.map(({ label, count, withoutDuration, minutes }) => [
+            label,
+            count +
+              (count === 1 ? " entrée · " : " entrées · ") +
+              minutesLabel(minutes) +
+              " · sans durée : " +
+              withoutDuration,
+            count,
+          ]),
+        ],
+        [
+          "Statuts",
+          summary.statuses.map(({ label, count }) => [
+            label,
+            String(count),
+            count,
+          ]),
+        ],
+      );
+    }
+    return {
+      headers,
+      rows,
+      links,
+      days,
+      charts,
+      fields: columns.map((c) => c.format || c.field || c.source),
+      period: start ? timelineLabel(start, end) + " (UTC)" : "Toutes les dates",
+      total: "Total " + scope + " : " + minutesLabel(summary.totalMinutes),
+      summary: [
+        minutesLabel(summary.totalMinutes),
+        String(summary.activeDays),
+        String(summary.entryCount),
+      ],
+      missing: summary.entryCount - summary.withDuration,
+      style: options.pdfStyle,
+      orientation: options.orientation,
+      repeatHeaders: options.repeatHeaders,
+    };
+  }
+  if (format === "md") {
     const minutes = summary.totalMinutes;
     addRow([`Total ${scope} : ${Math.floor(minutes / 60)}h ${minutes % 60}m`]);
   }

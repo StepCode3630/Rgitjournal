@@ -1128,3 +1128,57 @@ td.row-actions {
   margin-block-end: 0.75rem;
   border-bottom: 1px solid var(--line);
 }
+
+#modal.pdf-dialog {
+  width: min(82rem, calc(100vw - 1.5rem));
+}
+.pdf-dialog #fields {
+  display: grid;
+  grid-template-columns: minmax(19rem, 32%) minmax(0, 1fr);
+  height: 72vh;
+  padding: 0;
+  overflow: hidden;
+}
+.pdf-settings,
+.pdf-sheet {
+  overflow: auto;
+  padding: 0 1rem 1rem;
+}
+.pdf-preview {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+  background: var(--background);
+  border-left: 1px solid var(--line);
+}
+.pdf-preview > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.6rem;
+  font-variant-numeric: tabular-nums;
+}
+.pdf-preview button {
+  font-size: 1.15rem;
+  min-width: 2rem;
+  padding: 0.15rem;
+}
+.pdf-preview button:nth-child(4) {
+  margin-left: 1rem;
+}
+.pdf-sheet canvas {
+  display: block;
+  margin: auto;
+  box-shadow: 0 2px 8px var(--modal-shadow);
+}
+@media (max-width: 46rem) {
+  .pdf-dialog #fields {
+    grid-template-columns: 1fr;
+    grid-template-rows: 45% 55%;
+  }
+  .pdf-preview > div:first-child {
+    gap: 0.25rem;
+    font-size: 0.85rem;
+  }
+}

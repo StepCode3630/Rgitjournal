@@ -165,6 +165,12 @@ describe("explainGithubError", () => {
 });
 
 describe("condenseDescription", () => {
+  test("keeps all sanitized lines for PDF export", () => {
+    const { lines, more } = condenseDescription("<br>suite\n".repeat(20), "manual", Infinity);
+    assert.strictEqual(lines.length, 20);
+    assert.strictEqual(lines[19][0].tags, true);
+    assert.strictEqual(more, null);
+  });
   test("replaces a run of adjacent tags by a single marker", () => {
     const { lines } = condenseDescription("Voir <details> <summary>Logs</summary><!-- note --> fin");
     assert.deepStrictEqual(lines, [[{ text: "Voir" }, { tags: true }, { text: "Logs" }, { tags: true }, { text: "fin" }]]);

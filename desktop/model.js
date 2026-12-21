@@ -51,6 +51,18 @@ function entrySource(entry) {
     : entry.source;
 }
 
+export function hasDeclaredDuration(entry) {
+  const duration = Number(entry.duration);
+  return (
+    (typeof entry.duration === "number" ||
+      (typeof entry.duration === "string" && entry.duration.trim() !== "")) &&
+    Number.isFinite(duration) &&
+    (entrySource(entry) !== "github" ||
+      duration !== 0 ||
+      entry.durationDeclared === true)
+  );
+}
+
 export function journalSummary(entries) {
   const days = new Map();
   const statuses = new Map([
@@ -88,13 +100,7 @@ export function journalSummary(entries) {
   for (const entry of entries) {
     const sourceKey = entrySource(entry);
     const duration = Number(entry.duration);
-    const hasDuration =
-      (typeof entry.duration === "number" ||
-        (typeof entry.duration === "string" && entry.duration.trim() !== "")) &&
-      Number.isFinite(duration) &&
-      (sourceKey !== "github" ||
-        duration !== 0 ||
-        entry.durationDeclared === true);
+    const hasDuration = hasDeclaredDuration(entry);
     const minutes = hasDuration ? duration : 0;
     if (hasDuration) withDuration++;
     totalMinutes += minutes;

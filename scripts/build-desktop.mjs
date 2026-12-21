@@ -21,3 +21,10 @@ await copyFile(
   new URL("../src/assets/GitKrakenModalHelp.png", import.meta.url),
   new URL("GitKrakenModalHelp.png", output),
 );
+for (const file of ["pdf.min.mjs", "pdf.worker.min.mjs", "LICENSE"]) {
+  const source = file === "LICENSE" ? file : "legacy/build/" + file;
+  await copyFile(
+    new URL("../node_modules/pdfjs-dist/" + source, import.meta.url),
+    new URL(file === "LICENSE" ? "pdfjs-LICENSE.txt" : file, output),
+  );
+}

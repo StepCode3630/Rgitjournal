@@ -6,19 +6,18 @@ use std::collections::{HashMap, HashSet};
 struct Fonts {
     fonts: Vec<(ParsedFont, FontId)>,
     indices: HashMap<char, usize>,
+    primary_face: ttf_parser::Face<'static>,
 }
 impl Fonts {
     fn load(doc: &mut PdfDocument, text: &str) -> Result<Self> {
-        let primary = ParsedFont::from_bytes(
-            include_bytes!("../fonts/NotoSans-Regular.ttf"),
-            0,
-            &mut Vec::new(),
-        )
-        .ok_or("Police PDF invalide")?;
+        let bytes = include_bytes!("../fonts/NotoSans-Regular.ttf");
+        let primary =
+            ParsedFont::from_bytes(bytes, 0, &mut Vec::new()).ok_or("Police PDF invalide")?;
         let id = doc.add_font(&primary);
         let mut fonts = Self {
             fonts: vec![(primary, id)],
             indices: HashMap::new(),
+            primary_face: ttf_parser::Face::parse(bytes, 0).map_err(|_| "Police PDF invalide")?,
         };
         let mut missing: HashSet<char> = text
             .chars()
@@ -71,6 +70,14 @@ impl Fonts {
         self.indices.get(&c).copied().unwrap_or(0)
     }
     fn width(&self, c: char, size: f32) -> f32 {
+        // printpdf omet les avances des glyphes sans contour, dont les espaces.
+        if self.index(c) == 0 {
+            let face = &self.primary_face;
+            return face
+                .glyph_index(c)
+                .and_then(|g| face.glyph_hor_advance(g))
+                .map_or(0., |w| w as f32 * size / face.units_per_em() as f32);
+        }
         let f = &self.fonts[self.index(c)].0;
         f.lookup_glyph_index(c as u32).map_or(0., |g| {
             f.get_horizontal_advance(g) as f32 / f.font_metrics.units_per_em as f32 * size
@@ -116,147 +123,305 @@ impl Fonts {
         }
         flush(&mut run, current, &mut x, ops);
     }
+    fn measure(&self, text: &str, size: f32) -> f32 {
+        text.chars().map(|c| self.width(c, size)).sum()
+    }
     fn wrap(&self, text: &str, max: f32, size: f32) -> Vec<String> {
         let mut lines = Vec::new();
         for raw in text.split('\n') {
             let mut line = String::new();
             let mut width = 0.;
-            for c in raw.chars().filter(|c| !c.is_control()) {
-                let w = self.width(c, size);
-                if width + w > max && !line.is_empty() {
-                    lines.push(std::mem::take(&mut line));
+            for word in raw.split_inclusive(char::is_whitespace) {
+                if !line.is_empty() && width + self.measure(word.trim_end(), size) > max {
+                    lines.push(line.trim_end().to_owned());
+                    line.clear();
                     width = 0.;
                 }
-                line.push(c);
-                width += w;
+                for c in word.chars().filter(|c| !c.is_control()) {
+                    let w = self.width(c, size);
+                    if width + w > max && !line.is_empty() && !c.is_whitespace() {
+                        lines.push(std::mem::take(&mut line));
+                        width = 0.;
+                    }
+                    width += w;
+                    line.push(c);
+                }
             }
-            lines.push(line);
+            lines.push(line.trim_end().to_owned());
         }
         lines
     }
 }
 
-/// PDF A4 paginé, avec orientation et répétition des en-têtes configurables.
+const INK: [f32; 3] = [0.12, 0.17, 0.21];
+const TEAL: [f32; 3] = [0.02, 0.38, 0.35];
+const LIGHT: [f32; 3] = [0.91, 0.95, 0.94];
+const RULE: [f32; 3] = [0.79, 0.83, 0.84];
+const LEFT: f32 = 34.;
+const BOTTOM: f32 = 48.;
+
+fn color(ops: &mut Vec<Op>, [r, g, b]: [f32; 3]) {
+    ops.push(Op::SetFillColor {
+        col: Color::Rgb(Rgb::new(r, g, b, None)),
+    });
+}
+fn block(ops: &mut Vec<Op>, x: f32, top: f32, width: f32, height: f32, fill: [f32; 3]) {
+    color(ops, fill);
+    ops.push(Op::DrawPolygon {
+        polygon: Rect {
+            x: Pt(x),
+            y: Pt(top),
+            width: Pt(width),
+            height: Pt(height),
+        }
+        .to_polygon(),
+    });
+    color(ops, INK);
+}
+fn label(value: &Value) -> &str {
+    value.as_str().unwrap_or_default()
+}
+
 pub fn pdf(title: &str, table: &Value) -> Result<Vec<u8>> {
-    let headers: Vec<String> = table["headers"]
+    let headers = table["headers"]
         .as_array()
-        .ok_or("En-têtes manquants")?
+        .filter(|h| !h.is_empty())
+        .ok_or("En-têtes manquants")?;
+    let rows = table["rows"].as_array().ok_or("Lignes manquantes")?;
+    if rows
         .iter()
-        .map(|v| v.as_str().unwrap_or("").to_owned())
-        .collect();
-    if headers.is_empty() {
-        return Err("Nombre de colonnes invalide".into());
+        .any(|row| row.as_array().map(Vec::len) != Some(headers.len()))
+    {
+        return Err("Nombre de cellules invalide".into());
     }
-    let rows: Vec<Vec<String>> = table["rows"]
-        .as_array()
-        .ok_or("Lignes manquantes")?
-        .iter()
-        .map(|r| {
-            r.as_array()
-                .map(|cells| {
-                    cells
-                        .iter()
-                        .map(|v| v.as_str().unwrap_or("").to_owned())
-                        .collect()
-                })
-                .ok_or_else(|| "Ligne invalide".to_owned())
-        })
-        .collect::<Result<_>>()?;
     let mut doc = PdfDocument::new(title);
-    let text = std::iter::once(title.to_owned())
-        .chain(headers.clone())
-        .chain(rows.iter().flatten().cloned())
-        .collect::<Vec<_>>()
-        .join("\n");
-    let fonts = Fonts::load(&mut doc, &text)?;
-    let (page_width, page_height) = if table["orientation"] == "portrait" {
+    let fonts = Fonts::load(&mut doc, &format!("{title} {table} Page 0123456789 / · Statistiques Entrées sans durée Jours actifs Durée totale Journal de travail …"))?;
+    let (pw, ph) = if table["orientation"] == "portrait" {
         (210., 297.)
     } else {
         (297., 210.)
     };
-    let body_width = page_width * 72. / 25.4 - 56.;
-    let top = page_height * 72. / 25.4 - 27.;
-    let repeat_headers = table["repeatHeaders"] != false;
-    let width = body_width / headers.len() as f32;
+    let body = pw * 72. / 25.4 - LEFT * 2.;
+    let top = ph * 72. / 25.4 - 31.;
+    let compact = table["style"] == "compact";
+    let professional = table["style"] == "professional";
+    let size = if compact { 9. } else { 10. };
+    let line = if compact { 11.5 } else { 14. };
+    let pad = if compact { 4. } else { 10. };
+    let band = if compact { 18. } else { 24. };
+    let field = |i: usize| label(&table["fields"][i]);
+    let count = headers.len();
+    if body / (count as f32) < 32. {
+        return Err("Trop de colonnes pour cette orientation A4. Réduisez la sélection ou choisissez le paysage.".into());
+    }
+    let mut widths = Vec::new();
+    let mut weights = Vec::new();
+    for (i, h) in headers.iter().enumerate() {
+        let measured = rows
+            .iter()
+            .map(|r| fonts.measure(label(&r[i]), size))
+            .fold(fonts.measure(label(h), 9.), f32::max);
+        widths.push((measured + 12.).clamp(38., body * 0.20));
+        weights.push(match field(i) {
+            "description" => 5.,
+            "name" => 3.,
+            "duration" | "date" | "status" => 0.,
+            _ => 1.,
+        });
+    }
+    let used: f32 = widths.iter().sum();
+    let weight: f32 = weights.iter().sum();
+    for (w, share) in widths.iter_mut().zip(weights) {
+        if used > body {
+            *w = 32. + (*w - 32.) * (body - 32. * count as f32) / (used - 32. * count as f32);
+        } else {
+            *w += (body - used)
+                * if weight > 0. {
+                    share / weight
+                } else {
+                    1. / count as f32
+                };
+        }
+    }
+    let mut heading = Vec::new();
+    let mut x = LEFT;
+    let mut header_height: f32 = 0.;
+    color(&mut heading, TEAL);
+    for (i, h) in headers.iter().enumerate() {
+        let lines = fonts.wrap(label(h), widths[i] - 10., 9.);
+        header_height = header_height.max(lines.len() as f32 * 12. + 10.);
+        for (j, s) in lines.iter().enumerate() {
+            let pos = if field(i) == "duration" {
+                x + widths[i] - 5. - fonts.measure(s, 9.)
+            } else {
+                x + 5.
+            };
+            fonts.draw(&mut heading, s, pos, top - 12. - j as f32 * 12., 9.);
+        }
+        x += widths[i];
+    }
+    if header_height > top - BOTTOM - 180. {
+        return Err("En-têtes trop longs pour la page".into());
+    }
+    block(
+        &mut heading,
+        LEFT,
+        top - header_height + 3.,
+        body,
+        0.7,
+        RULE,
+    );
+
     let mut pages = Vec::new();
     let mut ops = Vec::new();
-    let title_lines = fonts.wrap(title, body_width, 13.);
-    let title_height = title_lines.len() as f32 * 16.;
-    if title_height > 200. {
-        return Err("Titre trop long pour l’en-tête PDF".into());
-    }
-    let header_top = top - title_height - 4.;
-    let mut y = header_top;
-    let heading = |ops: &mut Vec<Op>| {
-        for (i, line) in title_lines.iter().enumerate() {
-            fonts.draw(ops, line, 28., top - i as f32 * 16., 13.);
+    let mut y = top;
+    let period = label(&table["period"]);
+    color(&mut ops, TEAL);
+    fonts.draw(&mut ops, "Journal de travail", LEFT, y - 9., 9.);
+    fonts.draw(
+        &mut ops,
+        period,
+        LEFT + body - fonts.measure(period, 9.),
+        y - 9.,
+        9.,
+    );
+    y -= 18.;
+    let title_size = if professional {
+        22.
+    } else if compact {
+        13.
+    } else {
+        17.
+    };
+    for s in fonts.wrap(title, body, title_size) {
+        y -= title_size + 5.;
+        if y < BOTTOM + header_height + 120. {
+            return Err("Titre trop long pour l’en-tête PDF".into());
         }
-        for (i, h) in headers.iter().enumerate() {
-            for (j, line) in fonts.wrap(h, width - 8., 8.).iter().enumerate() {
+        color(&mut ops, INK);
+        fonts.draw(&mut ops, &s, LEFT, y, title_size);
+    }
+    y -= 10.;
+    if !compact && table["summary"].is_array() {
+        let height = if professional { 52. } else { 30. };
+        if professional {
+            block(&mut ops, LEFT, y, body, height, LIGHT);
+        }
+        for (i, name) in ["Durée totale", "Jours actifs", "Entrées"]
+            .iter()
+            .enumerate()
+        {
+            let x = LEFT + body * i as f32 / 3. + 6.;
+            let value = label(&table["summary"][i]);
+            color(&mut ops, TEAL);
+            fonts.draw(&mut ops, name, x, y - 14., 9.);
+            color(&mut ops, INK);
+            if professional {
+                fonts.draw(&mut ops, value, x, y - 37., 15.);
+            } else {
                 fonts.draw(
-                    ops,
-                    line,
-                    28. + i as f32 * width,
-                    header_top - j as f32 * 10.,
-                    8.,
+                    &mut ops,
+                    value,
+                    x + fonts.measure(name, 9.) + 8.,
+                    y - 14.,
+                    10.,
                 );
             }
         }
+        y -= height + 3.;
+    }
+    let next_page = |ops: &mut Vec<Op>, pages: &mut Vec<PdfPage>, with_header: bool| {
+        pages.push(PdfPage::new(Mm(pw), Mm(ph), std::mem::take(ops)));
+        if with_header && table["repeatHeaders"] != false {
+            ops.extend_from_slice(&heading);
+            top - header_height
+        } else {
+            top
+        }
     };
-    heading(&mut ops);
-    let header_height = headers
-        .iter()
-        .map(|h| fonts.wrap(h, width - 8., 8.).len())
-        .max()
-        .unwrap_or(1) as f32
-        * 10.;
-    y -= header_height + 12.;
-    for (row_index, row) in rows.into_iter().enumerate() {
-        let spanning = row.len() == 1;
-        let cells: Vec<_> = row
+    ops.push(Op::SaveGraphicsState);
+    ops.push(Op::SetTransformationMatrix {
+        matrix: CurTransMat::Translate(Pt(0.), Pt(y - top)),
+    });
+    ops.extend_from_slice(&heading);
+    ops.push(Op::RestoreGraphicsState);
+    color(&mut ops, INK);
+    y -= header_height;
+    for (index, row) in rows.iter().enumerate() {
+        let cells: Vec<_> = widths
             .iter()
-            .map(|s| {
-                fonts.wrap(
-                    s,
-                    if spanning {
-                        body_width - 8.
-                    } else {
-                        width - 8.
-                    },
-                    8.,
-                )
-            })
+            .enumerate()
+            .map(|(i, w)| fonts.wrap(label(&row[i]), w - 10., size))
             .collect();
-        let height = cells.iter().map(Vec::len).max().unwrap_or(1);
-        for line in 0..height {
-            if y < 35. {
-                pages.push(PdfPage::new(
-                    Mm(page_width),
-                    Mm(page_height),
-                    std::mem::take(&mut ops),
-                ));
-                y = if repeat_headers {
-                    heading(&mut ops);
-                    header_top - header_height - 12.
-                } else {
-                    top
-                };
+        let lines = cells.iter().map(Vec::len).max().unwrap_or(1);
+        let day = &table["days"][index.to_string()];
+        let day_height = if day.is_array() { band } else { 0. };
+        let height = day_height + lines as f32 * line + pad;
+        let reserve = if index + 1 == rows.len() { 30. } else { 0. };
+        let capacity = top
+            - BOTTOM
+            - if table["repeatHeaders"] != false {
+                header_height
+            } else {
+                0.
+            };
+        let required = if height > capacity {
+            day_height + line + pad
+        } else if height + reserve <= capacity {
+            height + reserve
+        } else {
+            height
+        };
+        if y - BOTTOM < required {
+            y = next_page(&mut ops, &mut pages, true);
+        }
+        if day.is_array() {
+            block(&mut ops, LEFT, y, body, band, LIGHT);
+            block(&mut ops, LEFT, y, 2., band, TEAL);
+            let duration = label(&day[1]);
+            fonts.draw(
+                &mut ops,
+                label(&day[0]),
+                LEFT + 6.,
+                y - band / 2. - 3.,
+                size,
+            );
+            fonts.draw(
+                &mut ops,
+                duration,
+                LEFT + body - 5. - fonts.measure(duration, size),
+                y - band / 2. - 3.,
+                size,
+            );
+            y -= band;
+        }
+        y -= pad / 2.;
+        for j in 0..lines {
+            if y - line < BOTTOM {
+                y = next_page(&mut ops, &mut pages, true);
             }
+            x = LEFT;
             for (i, cell) in cells.iter().enumerate() {
-                if let Some(s) = cell.get(line) {
-                    fonts.draw(&mut ops, s, 28. + i as f32 * width, y, 8.);
-                    if let Some(url) = table["links"][row_index][i]
+                if let Some(s) = cell.get(j) {
+                    let w = fonts.measure(s, size);
+                    let pos = if field(i) == "duration" {
+                        x + widths[i] - 5. - w
+                    } else {
+                        x + 5.
+                    };
+                    if let Some(url) = table["links"][index][i]
                         .as_str()
-                        .and_then(|s| tauri::Url::parse(s).ok())
-                        .filter(|u| ["http", "https"].contains(&u.scheme()))
+                        .and_then(|u| tauri::Url::parse(u).ok())
+                        .filter(|u| matches!(u.scheme(), "https" | "http") && w > 0.)
                     {
+                        color(&mut ops, TEAL);
                         ops.push(Op::LinkAnnotation {
                             link: LinkAnnotation::new(
                                 Rect {
-                                    x: Pt(28. + i as f32 * width),
-                                    y: Pt(y - 2.),
-                                    width: Pt(width - 8.),
-                                    height: Pt(11.),
+                                    x: Pt(pos),
+                                    y: Pt(y - size - 2.),
+                                    width: Pt(w),
+                                    height: Pt(line),
                                 },
                                 Actions::uri(url.to_string()),
                                 Some(BorderArray::Solid([0., 0., 0.])),
@@ -265,13 +430,111 @@ pub fn pdf(title: &str, table: &Value) -> Result<Vec<u8>> {
                             ),
                         });
                     }
+                    fonts.draw(&mut ops, s, pos, y - size, size);
+                    color(&mut ops, INK);
                 }
+                x += widths[i];
             }
-            y -= 11.;
+            y -= line;
         }
-        y -= 7.;
+        y -= pad / 2.;
+        block(&mut ops, LEFT, y, body, 0.45, RULE);
     }
-    pages.push(PdfPage::new(Mm(page_width), Mm(page_height), ops));
+    if let Some(total) = table["total"].as_str() {
+        if y < BOTTOM + 28. {
+            y = next_page(&mut ops, &mut pages, false);
+        }
+        color(&mut ops, TEAL);
+        fonts.draw(
+            &mut ops,
+            total,
+            LEFT + body - fonts.measure(total, 11.),
+            y - 18.,
+            11.,
+        );
+        y -= 30.;
+    }
+    if let Some(charts) = table["charts"].as_array().filter(|c| !c.is_empty()) {
+        if y < BOTTOM + 110. || professional {
+            y = next_page(&mut ops, &mut pages, false);
+        }
+        color(&mut ops, INK);
+        fonts.draw(&mut ops, "Statistiques", LEFT, y - 19., 16.);
+        fonts.draw(
+            &mut ops,
+            &format!("Entrées sans durée : {}", table["missing"]),
+            LEFT,
+            y - 38.,
+            10.,
+        );
+        y -= 48.;
+        for chart in charts {
+            let Some(items) = chart[1].as_array().filter(|a| !a.is_empty()) else {
+                continue;
+            };
+            let value = |item: &Value| item[2].as_f64().unwrap_or_default() as f32;
+            let max = items.iter().map(|v| value(v).abs()).fold(1., f32::max);
+            let signed = items.iter().any(|v| value(v) < 0.);
+            for (i, item) in items.iter().enumerate() {
+                if i == 0 || y < BOTTOM + 19. {
+                    if y < BOTTOM + 46. {
+                        y = next_page(&mut ops, &mut pages, false);
+                    }
+                    color(&mut ops, TEAL);
+                    fonts.draw(&mut ops, label(&chart[0]), LEFT, y - 16., 11.);
+                    y -= 26.;
+                }
+                let v = value(item);
+                let width = body * 0.31;
+                let origin = LEFT + body * 0.24;
+                block(&mut ops, origin, y - 5., width, 6., LIGHT);
+                let length = width * v.abs() / max / if signed { 2. } else { 1. };
+                let zero = origin + if signed { width / 2. } else { 0. };
+                block(
+                    &mut ops,
+                    if v < 0. { zero - length } else { zero },
+                    y - 5.,
+                    length,
+                    6.,
+                    TEAL,
+                );
+                fonts.draw(&mut ops, label(&item[0]), LEFT, y - 11., 9.);
+                let text = label(&item[1]);
+                fonts.draw(
+                    &mut ops,
+                    text,
+                    LEFT + body - fonts.measure(text, 9.),
+                    y - 11.,
+                    9.,
+                );
+                y -= 19.;
+            }
+        }
+    }
+    pages.push(PdfPage::new(Mm(pw), Mm(ph), ops));
+    let total = pages.len();
+    let mut footer = title.replace(['\n', '\r'], " ");
+    if fonts.measure(&footer, 8.) > body - 220. {
+        footer = fonts.wrap(&footer, body - 230., 8.)[0].clone() + "…";
+    }
+    for (i, page) in pages.iter_mut().enumerate() {
+        block(&mut page.ops, LEFT, 36., body, 0.6, RULE);
+        let number = format!("Page {} / {total}", i + 1);
+        fonts.draw(
+            &mut page.ops,
+            &format!("{footer} · {period}"),
+            LEFT,
+            21.,
+            8.,
+        );
+        fonts.draw(
+            &mut page.ops,
+            &number,
+            LEFT + body - fonts.measure(&number, 8.),
+            21.,
+            8.,
+        );
+    }
     Ok(doc
         .with_pages(pages)
         .save(&PdfSaveOptions::default(), &mut Vec::new()))
@@ -280,6 +543,43 @@ pub fn pdf(title: &str, table: &Value) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn wraps_words_and_preserves_long_identifiers() {
+        let fonts = Fonts::load(&mut PdfDocument::new("Test"), "été test").unwrap();
+        assert!(fonts.width(' ', 10.) > 0.);
+        let width = fonts.measure("été test", 10.);
+        assert_eq!(
+            fonts.wrap("été test été", width + 0.01, 10.),
+            ["été test", "été"]
+        );
+        let token = "abcdefghij".repeat(20);
+        let lines = fonts.wrap(&token, width, 10.);
+        assert!(lines.iter().all(|s| fonts.measure(s, 10.) <= width));
+        assert_eq!(lines.concat(), token);
+    }
+
+    #[test]
+    fn compact_fits_more_rows_and_professional_separates_charts() {
+        let mut table = serde_json::json!({
+            "headers":["Tâche"], "rows":vec![vec!["Exemple"];17],
+            "days":{"0":["Lundi","1h"]}, "summary":["1h","1","17"],
+            "charts":[["Statuts",[["Done","17",17]]]], "missing":0,
+            "total":"Total du projet : 1h", "style":"compact"
+        });
+        let pages = |table: &Value| {
+            let bytes = pdf("Essai", table).unwrap();
+            PdfDocument::parse(&bytes, &PdfParseOptions::default(), &mut Vec::new())
+                .unwrap()
+                .pages
+                .len()
+        };
+        assert_eq!(pages(&table), 1);
+        table["style"] = "standard".into();
+        assert_eq!(pages(&table), 2);
+        table["style"] = "professional".into();
+        assert_eq!(pages(&table), 3);
+    }
+
     #[test]
     fn pdf_is_paginated_and_preserves_accented_text() {
         let table = serde_json::json!({"headers":["Date","Tâche","Description"],"rows":(0..150).map(|i|vec!["13.11.2026".to_owned(),format!("Tâche numéro {i} — éàü"),"Description\nSuite".to_owned()]).collect::<Vec<_>>()});

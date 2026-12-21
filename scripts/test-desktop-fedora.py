@@ -328,6 +328,7 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   menu('Configuration','Structure Export')
   select_field('Séparateur',1)
   select_field('Orientation A4',1)
+  select_field('Modèle PDF',1)
   for label in ['Date','Inclure les statistiques des entrées exportées','Afficher le titre du projet',
                 'Ajouter une colonne de liens vers les sources','Inclure la marque UTF-8 (BOM)']:
    target=wait_for(lambda:find('check box',label))
@@ -340,6 +341,7 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
   options=json.loads(project.read_text())['exportOptions']
   assert options.get('journalTag')==tests_tag['id'],options
   assert options['statistics'] and options['sourceLinks'] and not options['heading'] and not options['bom']
+  assert options['pdfStyle']=='professional'
   assert options['separator']==';' and options['orientation']=='portrait'
   print('Structure Export enregistrée dans le projet.')
   menu('Fichier','Exporter','En CSV')
@@ -361,6 +363,17 @@ with tempfile.TemporaryDirectory(prefix='gitjournal-gui-') as tmp:
    wait_for(lambda:find('heading','Exporter en '+label))
    wait_for(lambda:any('1 entrée(s) à exporter · Tests' in accessible_label(n) for n in walk(app())))
    assert not any(find('combo box',setting) for extension_label,setting in [('CSV','Séparateur'),('PDF','Orientation A4')] if extension_label!=label)
+   if extension=='pdf':
+    def preview_page(page):
+     wait_for(lambda:any(f'Page {page} / 2' in accessible_label(n) for n in walk(app())),
+              'Aperçu PDF absent')
+    preview_page(1)
+    click('Page suivante')
+    preview_page(2)
+    click('Agrandir')
+    wait_for(lambda:any('125 %' in accessible_label(n) for n in walk(app())))
+    click('Page précédente')
+    preview_page(1)
    click('Exporter…')
    native=wait_for(lambda:native_dialog('Exporter le journal en '+label))
    save=next(n for n in walk(native) if n.get_role_name()=='button' and n.get_name() in ['Save','Enregistrer'])

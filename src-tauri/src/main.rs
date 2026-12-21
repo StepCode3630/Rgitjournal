@@ -267,6 +267,11 @@ async fn open_link(url: String) -> Result<()> {
     .await
 }
 #[tauri::command]
+async fn preview_pdf(title: String, table: Value) -> Result<tauri::ipc::Response> {
+    work(move || export::pdf(&title, &table).map(tauri::ipc::Response::new)).await
+}
+
+#[tauri::command]
 async fn export_file(
     format: String,
     state: State<'_, Shared>,
@@ -550,6 +555,7 @@ fn main() {
             preferences,
             set_preferences,
             open_link,
+            preview_pdf,
             export_file
         ])
         .build(context)

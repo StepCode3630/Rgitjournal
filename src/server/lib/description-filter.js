@@ -23,7 +23,7 @@ const MORE_LABELS = {
  *   les segments d'une ligne sont à séparer par une espace
  *   `more` est le libellé du renvoi quand la description a été tronquée
  */
-export function condenseDescription(text, source = "commit") {
+export function condenseDescription(text, source = "commit", limit = MAX_LINES) {
   const allLines = String(text ?? "")
     .replace(TAG_RUN, MARK)
     .split(/\r?\n/)
@@ -31,7 +31,7 @@ export function condenseDescription(text, source = "commit") {
     .filter((l) => l.trim() !== "");
 
   // Le texte qui touche un marqueur est rogné de ce côté : les rendus séparent les segments par une espace
-  const lines = allLines.slice(0, MAX_LINES).map((line) => {
+  const lines = allLines.slice(0, limit).map((line) => {
     const parts = line.split(MARK);
     return parts
       .flatMap((part, i) => {
@@ -44,6 +44,6 @@ export function condenseDescription(text, source = "commit") {
       .map((seg) => (typeof seg === "string" ? { text: seg } : seg));
   });
 
-  const more = allLines.length > MAX_LINES ? MORE_LABELS[source] || "(plus…)" : null;
+  const more = allLines.length > limit ? MORE_LABELS[source] || "(plus…)" : null;
   return { lines, more };
 }
