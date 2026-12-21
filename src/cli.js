@@ -88,7 +88,7 @@ async function main() {
       await fs.appendFile(process.env.GITHUB_OUTPUT, `journal-file=${output.split(path.sep).join("/")}\n`);
     }
     console.error(
-      `${output} : ${stats.total} entrées (${stats.withMetadata} commits, ${stats.issueComments} commentaires d'issues, ${stats.manualEntries} manuelles)` +
+      `${output} : ${stats.total} entrées (${stats.afterExclusions} commits, ${stats.issueComments} commentaires d'issues, ${stats.manualEntries} manuelles)` +
         (gitjPath ? ` — configuration ${path.basename(gitjPath)}` : "")
     );
   }

@@ -366,6 +366,23 @@ ne remplacent pas la lecture des commits du dépôt local contenant le fichier.
 Les dates d’entrées anciennes sans fuseau (`2026-01-02T12:34`) sont également
 acceptées et conservées ; elles sont interprétées dans le fuseau de la machine.
 
+### Historique Git étendu
+
+Dans **Options avancées** à la création ou sous **Configuration**, trois cases
+indépendantes sont désactivées par défaut. Le bureau et la CLI lisent ces
+réglages du fichier `.gitj`.
+
+- `includeUntimedCommits` inclut les commits sans durée et distingue une durée
+  inconnue (—) de zéro minute. Les statuts isolés Done et WIP sont reconnus.
+  Les références comme `[FIX]` et `[PROJ-123]` restent dans le texte.
+- `includeAllAuthors` élargit la lecture Git sans modifier les auteurs du projet
+  ni les filtres des commentaires GitHub.
+- `includeBots` autorise les auteurs dont le nom finit par `[bot]`, dans les
+  limites du filtre des auteurs.
+
+La date de début et les exclusions restent prioritaires. Vérifiez les options
+avant de partager un journal généré automatiquement.
+
 ### Format des messages de commit
 
 Après avoir indexé vos modifications, créer un commit avec un titre, une

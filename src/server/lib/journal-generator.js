@@ -151,7 +151,7 @@ export function applyExceptions(entries, exceptions = []) {
 
 /**
  * Rassemble toutes les entrées du journal : commits (toutes branches), commentaires d'issues, entrées manuelles.
- * Les commits doivent avoir une durée et passent par les exceptions du .gitj ;
+ * La durée est requise par défaut, avant les exceptions du .gitj ;
  * les commentaires d'issues sont tous repris tels quels.
  *
  * @param {Object} opts
@@ -180,13 +180,14 @@ export async function collectEntries({ project, repoPath, includeIssues = false,
   let entries = [];
   if (repoPath) {
     stats.gitUsers = await readGitUsers(repoPath, journalStartDate);
-    const raw = await readLocalCommits(repoPath, meAuthors, journalStartDate, remoteBaseUrl);
+    const extended = project.includeUntimedCommits === true;
+    const raw = await readLocalCommits(repoPath, project.includeAllAuthors === true ? [] : meAuthors, journalStartDate, remoteBaseUrl);
     stats.fromUser = raw.length;
     entries = raw
-      .filter((c) => !c.commit.author.name.endsWith("[bot]")) // ex. commits du journal par github-actions[bot]
-      .map((c) => ({ ...groom(c), source: "commit", branch: c.branch }))
-      .filter((e) => e.duration > 0);
-    stats.withMetadata = entries.length;
+      .filter((c) => project.includeBots === true || !c.commit.author.name.endsWith("[bot]")) // ex. commits du journal par github-actions[bot]
+      .map((c) => ({ ...groom(c, extended), source: "commit", branch: c.branch }))
+      .filter((e) => extended || e.duration > 0);
+    stats.withMetadata = entries.filter(e => e.duration != null).length;
   }
 
   const { notExcluded, patched, manualEntries } = applyExceptions(entries, project.exceptions || []);

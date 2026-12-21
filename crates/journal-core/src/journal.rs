@@ -38,6 +38,17 @@ pub fn git(repo: &Path, args: &[String]) -> Result<String> {
 }
 
 pub fn groom(message: &str) -> Value {
+    parse_commit(message, false)
+}
+
+fn parse_commit(message: &str, extended: bool) -> Value {
+    // En historique complet, ne pas confondre les références de tickets avec des minutes.
+    static META: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        re(
+            r"(?i)\[(?:[0-9]+h(?:[0-9]+m?)?|[0-9]+m|[0-9]+)(?:[ \t]+[a-z][a-z0-9_]*)?\](?:[ \t]*\[[0-9]+\])?(?:[ \t]*\[(?:done|wip)\])?|\[(?:done|wip)\]",
+        )
+    });
+    let mut declared = !extended;
     let message = tags::strip_markers(message);
     let lines: Vec<_> = message
         .split('\n')
@@ -47,6 +58,26 @@ pub fn groom(message: &str) -> Value {
     let mut description: Vec<String> = lines.iter().skip(1).map(|s| (*s).to_owned()).collect();
     let mut metadata = crate::Metadata::default();
     for (i, line) in lines.iter().enumerate() {
+        if extended {
+            let Some(hit) = META.find(line) else { continue };
+            let raw = hit.as_str();
+            metadata = parse_metadata(raw);
+            declared = raw.as_bytes()[1].is_ascii_digit();
+            let rest = format!(
+                "{} {}",
+                line[..hit.start()].trim_end(),
+                line[hit.end()..].trim_start()
+            )
+            .trim()
+            .to_owned();
+            if i == 0 {
+                name = rest;
+            } else {
+                description[i - 1] = rest;
+                description.retain(|s| !s.is_empty());
+            }
+            break;
+        }
         let m = parse_metadata(line);
         if m.duration > 0 || !m.status.is_empty() {
             metadata = m;
@@ -77,7 +108,7 @@ pub fn groom(message: &str) -> Value {
     if name.is_empty() {
         name = message.split('\n').next().unwrap_or("").to_owned();
     }
-    json!({"name":name,"description":description.join("\n"),"duration":metadata.duration,"status":metadata.status})
+    json!({"name":name,"description":description.join("\n"),"duration":declared.then_some(metadata.duration),"status":metadata.status})
 }
 
 pub fn remote(repo: &Path) -> String {
@@ -234,10 +265,14 @@ pub fn collect_local(repo: &Path, project: &Value) -> Result<Value> {
         .filter_map(|r| r.trim().split('\u{1e}').nth(1))
         .map(str::to_owned)
         .collect();
-    for author in authors(&project["me"]) {
-        args.push(format!("--author={author}"));
-    }
-    let raw = git(repo, &args)?;
+    let raw = if project["includeAllAuthors"] == true {
+        raw_users
+    } else {
+        for author in authors(&project["me"]) {
+            args.push(format!("--author={author}"));
+        }
+        git(repo, &args)?
+    };
     let base = remote(repo);
     let configured = normalize_remote(project["repoUrl"].as_str().unwrap_or(""));
     let destination = if configured.is_empty() {
@@ -252,24 +287,28 @@ pub fn collect_local(repo: &Path, project: &Value) -> Result<Value> {
     let mut automatic_tags = HashMap::new();
     let mut entries = Vec::new();
     let mut count = 0;
+    let extended = project["includeUntimedCommits"] == true;
+    let mut with_metadata = 0;
     let mut without_duration = 0;
+    let branch_prefix = re(r"^refs/(?:heads|tags)/|^refs/remotes/[^/]+/");
     for record in raw.split('\u{1d}') {
         let fields: Vec<_> = record.trim().splitn(5, '\u{1e}').collect();
         if fields.len() != 5 || !seen.insert(fields[0]) {
             continue;
         }
         count += 1;
-        if fields[1].ends_with("[bot]") {
+        if project["includeBots"] != true && fields[1].ends_with("[bot]") {
             continue;
         }
-        let mut e = groom(fields[4].trim());
-        if e["duration"].as_u64().unwrap_or(0) == 0 {
+        let mut e = parse_commit(fields[4].trim(), extended);
+        if !extended && e["duration"] == 0 {
             without_duration += 1;
             continue;
         }
-        let branch = re(r"^refs/(?:heads|tags)/|^refs/remotes/[^/]+/")
-            .replace(fields[3], "")
-            .into_owned();
+        if e["duration"].is_number() {
+            with_metadata += 1;
+        }
+        let branch = branch_prefix.replace(fields[3], "").into_owned();
         e["sha"] = json!(fields[0]);
         e["author"] = json!(fields[1]);
         e["date"] = json!(fields[2]);
@@ -282,7 +321,6 @@ pub fn collect_local(repo: &Path, project: &Value) -> Result<Value> {
         }
         entries.push(e);
     }
-    let with_metadata = entries.len();
     let exceptions = project["exceptions"]
         .as_array()
         .cloned()

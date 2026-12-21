@@ -98,6 +98,20 @@ try {
     execFileSync(executable, [dir, file], { encoding: "utf8" }),
   );
   const withoutUrl = ({ url, ...entry }) => entry;
+  for (const all of [false, true]) {
+    const options = { ...project, me: ["Alice"], includeUntimedCommits: true,
+      includeAllAuthors: all, includeBots: all };
+    fs.writeFileSync(file, JSON.stringify(options));
+    const history = JSON.parse(execFileSync(executable, [dir, file], { encoding: "utf8" }));
+    const js = await collectEntries({ project: options, repoPath: dir });
+    assert.deepEqual(history.entries.map(withoutUrl), js.entries.map(withoutUrl));
+    assert.equal(history.entries.find(e => e.name === "Sans durée").duration, null);
+    assert.equal(history.entries.some(e => e.name === "Bot"), all);
+    assert.equal(history.entries.some(e => e.sha === onBranch), all);
+    assert.equal(history.stats.withMetadata, js.stats.withMetadata);
+    assert.equal(history.stats.withoutDuration, 0);
+  }
+  fs.writeFileSync(file, JSON.stringify(project));
   assert.deepEqual(
     actual.entries.map(withoutUrl),
     expected.entries.map(withoutUrl),
@@ -204,6 +218,17 @@ try {
     JSON.parse(execFileSync(executable, [dir, file], { encoding: "utf8" })),
     actual,
   );
+  commit("Alice", "2026-03-01T12:00:00Z", "[FIX] [PROJ-123] Test [WIP]");
+  commit("Alice", "2026-03-02T12:00:00Z", "[CI] Zéro [0m done]");
+  const extended = { ...project, includeUntimedCommits: true };
+  fs.writeFileSync(file, JSON.stringify(extended));
+  const history = JSON.parse(execFileSync(executable, [dir, file], { encoding: "utf8" }));
+  const js = await collectEntries({ project: extended, repoPath: dir });
+  assert.deepEqual(history.entries.map(withoutUrl), js.entries.map(withoutUrl));
+  const pending = history.entries.find(e => e.name === "[FIX] [PROJ-123] Test");
+  assert.equal(pending.status, "WIP");
+  assert.equal(pending.duration, null);
+  assert.equal(history.entries.find(e => e.name === "[CI] Zéro").duration, 0);
   console.log(
     "Parité Git JS/Rust validée : branches, auteurs, date, parsing, exclusions, modifications, entrées manuelles, statistiques et ancien projet dans un sous-dossier.",
   );

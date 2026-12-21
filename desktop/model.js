@@ -199,6 +199,8 @@ export function entryDateIso(day, time, original) {
   return date.toISOString();
 }
 export function formatCell(entry, column) {
+  if (entry.source === "commit" && ["duration", "status"].includes(column.source) &&
+      (entry[column.source] == null || entry[column.source] === "")) return "—";
   const value = columnValue(entry, column);
   if (column.format === "date")
     return new Date(value).toLocaleString("fr-CH", {

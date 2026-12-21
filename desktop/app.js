@@ -140,14 +140,28 @@ function tagsHelp() {
   return details;
 }
 
-function enableTags(checked) {
+const historyOptions = {
+  includeUntimedCommits: "Inclure les commits sans durée, avec ou sans statut",
+  includeAllAuthors: "Inclure les commits de tous les auteurs",
+  includeBots: "Inclure les robots Git (auteurs [bot])",
+};
+
+function historyFields(saved = {}) {
+  const group = node("fieldset", undefined, { class: "export-section" });
+  group.append(node("legend", "Historique Git"));
+  for (const [name, label] of Object.entries(historyOptions))
+    group.append(optionCheckbox(name, label, saved[name] === true));
+  return group;
+}
+
+function optionCheckbox(name, label, checked) {
   const wrapper = node("label", undefined, { class: "export-checkbox" });
   const input = node("input", undefined, {
     type: "checkbox",
-    name: "tagsEnabled",
+    name,
   });
   input.checked = checked;
-  wrapper.append(input, node("span", "Activer les tags"));
+  wrapper.append(input, node("span", label));
   return wrapper;
 }
 
@@ -195,7 +209,7 @@ function configureAdvanced() {
   if (!project)
     throw new Error("Ouvrez un projet pour configurer ses options avancées.");
   const settings = tagSettings();
-  const enable = enableTags(settings.enabled);
+  const enable = optionCheckbox("tagsEnabled", "Activer les tags", settings.enabled);
   const checkbox = enable.querySelector("input");
   const catalog = node("fieldset", undefined, {
     class: "export-section tag-catalog",
@@ -236,7 +250,7 @@ function configureAdvanced() {
   }
   checkbox.onchange = sync;
   sync();
-  dialog("Options avancées", [enable, tagsHelp(), catalog], async () => {
+  dialog("Options avancées", [historyFields(project), enable, tagsHelp(), catalog], async (form) => {
     const enabled = checkbox.checked;
     const definitions = enabled
       ? [...edits.values()].map((read) => read())
@@ -258,6 +272,7 @@ function configureAdvanced() {
     project = await invoke("configure_project", {
       project: {
         ...project,
+        ...Object.fromEntries(Object.keys(historyOptions).map(key => [key, form.has(key)])),
         journalTags: { enabled, definitions, assignments },
       },
     });
@@ -928,7 +943,8 @@ const actions = {
     const advanced = node("details", undefined, { class: "tag-help" });
     advanced.append(
       node("summary", "Options avancées"),
-      enableTags(false),
+      historyFields(),
+      optionCheckbox("tagsEnabled", "Activer les tags", false),
       tagsHelp(),
     );
     dialog(
@@ -950,6 +966,7 @@ const actions = {
         if (!config.projectName || !config.me.length)
           throw new Error("Nom du projet et auteur Git requis");
         config.journalStartDate = startDateIso(config.since);
+        for (const key of Object.keys(historyOptions)) config[key] = form.has(key);
         config.tagsEnabled = form.has("tagsEnabled");
         await accept(await invoke("create_project", { config }));
       },

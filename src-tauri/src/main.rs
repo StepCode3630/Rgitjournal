@@ -123,6 +123,11 @@ async fn create_project(config: Value, state: State<'_, Shared>) -> Result<Optio
                 p[k] = v.clone();
             }
         }
+        for key in ["includeUntimedCommits", "includeAllAuthors", "includeBots"] {
+            if config[key] == true {
+                p[key] = json!(true);
+            }
+        }
         if config["tagsEnabled"] == true {
             p["journalTags"] = json!({"enabled":true,"definitions":[],"assignments":{}});
         }

@@ -73,16 +73,28 @@ function stripMetadata(line) {
 }
 
 // Groom a commit object to extract structured data
-export function groom(commit) {
+const HISTORY_META = /\[(?:[0-9]+h(?:[0-9]+m?)?|[0-9]+m|[0-9]+)(?:[ \t]+[a-z][a-z0-9_]*)?\](?:[ \t]*\[[0-9]+\])?(?:[ \t]*\[(?:done|wip)\])?|\[(?:done|wip)\]/i;
+export function groom(commit, extended = false) {
   const message = commit.commit.message.replace(/\[\[[^\[\]\r\n\u2028\u2029]*\]\]/g, "");
   const lines = message.split("\n").filter((l) => l.trim() !== "");
 
-  let duration = 0;
+  let duration = extended ? null : 0;
   let status = "";
   let metaLineIndex = -1;
 
   // Search all lines for metadata (first match wins)
   for (let i = 0; i < lines.length; i++) {
+    if (extended) {
+      const hit = lines[i].match(HISTORY_META);
+      if (!hit) continue;
+      const parsed = parseMetadata(hit[0]);
+      if (/\d/.test(hit[0][1])) duration = parsed.duration;
+      status = parsed.status;
+      const line = lines[i];
+      lines[i] = (line.slice(0, hit.index).trimEnd() + " " + line.slice(hit.index + hit[0].length).trimStart()).trim();
+      if (i && !lines[i]) lines.splice(i, 1);
+      break;
+    }
     const parsed = parseMetadata(lines[i]);
     if (parsed.duration > 0 || parsed.status) {
       duration = parsed.duration;
