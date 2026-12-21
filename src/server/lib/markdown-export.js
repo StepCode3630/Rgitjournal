@@ -72,8 +72,10 @@ export function renderMarkdown(entries, { title, timeZone = "Europe/Zurich", ver
     lines.push("| Heure | Source | Tâche | Description | Durée | Statut |");
     lines.push("|---|---|---|---|---|---|");
     for (const e of dayEntries) {
+      const duration = e.source === "commit" && e.duration == null ? "—"
+        : e.source === "commit" && e.duration === 0 ? "0h00" : formatDuration(e.duration);
       lines.push(
-        `| ${timeLabel.format(new Date(e.date))} | ${sourceCell(e)} | ${escapeCell(e.name)} | ${descriptionCell(e)} | ${formatDuration(e.duration)} | ${escapeCell(e.status)} |`
+        `| ${timeLabel.format(new Date(e.date))} | ${sourceCell(e)} | ${escapeCell(e.name)} | ${descriptionCell(e)} | ${duration} | ${escapeCell(e.status || (e.source === "commit" ? "—" : ""))} |`
       );
     }
     lines.push("");

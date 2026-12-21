@@ -366,3 +366,18 @@ test("completeness filters distinguish absent values from explicit zero", () => 
   assert.deepEqual(ids("complete"), [0]);
   assert.deepEqual(ids("incomplete", "wip"), [2]);
 });
+
+test("Git coverage excludes manual entries and distinguishes zero from missing", () => {
+  const entries = [
+    { source: "commit", duration: 0, status: "Done" },
+    { source: "commit", duration: null, status: "" },
+    { source: "manual", duration: 15 },
+    { source: "issue", duration: 0 },
+  ].map(entry => ({ ...entry, date: "2026-01-01" }));
+  const summary = journalSummary(entries);
+  assert.equal(summary.commits, 2);
+  assert.equal(summary.commitsWithDuration, 1);
+  assert.equal(summary.commitsWithoutStatus, 1);
+  assert.equal(summary.totalMinutes, 15);
+  assert.deepEqual(exportEntries(entries, { durationOnly: true }), [entries[0], entries[2]]);
+});

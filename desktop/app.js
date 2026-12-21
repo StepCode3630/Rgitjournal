@@ -480,7 +480,12 @@ const journalDayDate = new Intl.DateTimeFormat("fr-FR", {
   timeZone: "UTC",
 });
 
-function journalDayHeading({ day, minutes }, columnCount) {
+function missingLabel(entries) {
+  const count = entries.filter(entry => !hasDeclaredDuration(entry)).length;
+  return count ? ` · ${count} sans durée` : "";
+}
+
+function journalDayHeading({ day, minutes, entries }, columnCount) {
   const label = journalDayDate.format(new Date(day));
   const hours = Math.floor(minutes / 60);
   const duration = `${hours ? hours + " h " : ""}${minutes % 60} min`;
@@ -497,7 +502,7 @@ function journalDayHeading({ day, minutes }, columnCount) {
     const heading = node("div", undefined, { class: "journal-day-label" });
     heading.append(
       node("time", label, { datetime: day }),
-      node("span", duration),
+      node("span", duration + missingLabel(entries)),
     );
     cell.append(heading);
     row.append(cell);
@@ -694,7 +699,7 @@ async function refresh() {
   status(
     stats.issuesError
       ? `Commentaires GitHub non lus : ${stats.issuesError}`
-      : `${entries.length} entrées — ${stats.withMetadata} commits avec durée`,
+      : `${entries.length} entrées${missingLabel(entries)}`,
     !!stats.issuesError,
   );
 }
@@ -1063,6 +1068,21 @@ function statisticsEntries(list) {
   return items;
 }
 
+function commitCoverage(summary) {
+  const { commits, commitsWithDuration, commitsWithoutStatus } = summary;
+  if (!commits) return [];
+  const coverage = (commitsWithDuration / commits).toLocaleString("fr-FR", {
+    style: "percent", maximumFractionDigits: 1,
+  });
+  return [
+    ["Commits inclus", commits],
+    ["Avec durée", commitsWithDuration],
+    ["Sans durée", commits - commitsWithDuration],
+    ["Sans statut", commitsWithoutStatus],
+    ["Couverture des durées", coverage],
+  ];
+}
+
 function showStatistics() {
   const today = new Date().toISOString().slice(0, 10);
   const period = node("select", undefined, {
@@ -1145,6 +1165,17 @@ function showStatistics() {
       cards.append(card);
     }
     content.append(cards);
+    if (summary.commits) {
+      const section = node("section", undefined, { class: "stat-chart" });
+      section.append(node("h3", "Complétude des commits"));
+      const progress = node("progress", undefined, {
+        max: summary.commits, value: summary.commitsWithDuration,
+        "aria-label": "Commits avec une durée renseignée",
+      });
+      section.append(progress, node("p", commitCoverage(summary)
+        .map(([label, value]) => label + " : " + value).join(" · ")));
+      content.append(section);
+    }
     if (previous) {
       const minutesFor = (range) =>
         journalSummary(exportEntries(entries, { period: "range", ...range }))
@@ -1553,6 +1584,7 @@ function configureSelection(format) {
     if (checked.length !== columns.length) options.columns = checked;
     for (const name of [
       "statistics",
+      "durationOnly",
       "heading",
       "sourceLinks",
       "bom",
@@ -1646,6 +1678,11 @@ function configureSelection(format) {
         "Contenu",
         ...columns.map((column) =>
           checkbox(column.label, "columns", chosen.has(column.key), column.key),
+        ),
+        checkbox(
+          "Inclure uniquement les entrées avec une durée renseignée",
+          "durationOnly",
+          saved.durationOnly === true,
         ),
         checkbox(
           "Inclure les statistiques des entrées exportées",
@@ -1761,7 +1798,7 @@ function exportReport(format, options, included) {
     if (format === "pdf")
       days[rows.length] = [
         journalDayDate.format(new Date(group.day)),
-        minutesLabel(group.minutes),
+        minutesLabel(group.minutes) + missingLabel(group.entries),
       ];
     for (const entry of group.entries) {
       const values = [];
@@ -1813,7 +1850,7 @@ function exportReport(format, options, included) {
         timeZone: "UTC",
       });
       addRow([
-        `${day} — ${Math.floor(group.minutes / 60)}h ${group.minutes % 60}m`,
+        `${day} — ${Math.floor(group.minutes / 60)}h ${group.minutes % 60}m${missingLabel(group.entries)}`,
       ]);
     }
   }
@@ -1832,6 +1869,10 @@ function exportReport(format, options, included) {
           minutesLabel(minutes),
           minutes,
         ]);
+      if (summary.commits) {
+        charts.push(["Complétude des commits", commitCoverage(summary)
+          .map(([label, value]) => [label, String(value), typeof value === "number" ? value : summary.commitsWithDuration])]);
+      }
       charts.push(
         [
           "Durée par période",
@@ -1900,6 +1941,7 @@ function exportReport(format, options, included) {
       ["Jours avec entrées", summary.activeDays],
       ["Durée totale (min)", summary.totalMinutes],
       ["Entrées avec une durée renseignée", summary.withDuration],
+      ...commitCoverage(summary).map(([label, value]) => ["Git · " + label, value]),
       ...durationTimeline(
         summary.days,
         exportPeriod(options),

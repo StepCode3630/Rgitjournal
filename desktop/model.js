@@ -97,6 +97,7 @@ export function journalSummary(entries) {
   const wip = [];
   let totalMinutes = 0;
   let withDuration = 0;
+  let commitsWithoutStatus = 0;
   for (const entry of entries) {
     const sourceKey = entrySource(entry);
     const duration = Number(entry.duration);
@@ -110,6 +111,7 @@ export function journalSummary(entries) {
       days.set(day, (days.get(day) ?? 0) + minutes);
     }
     const status = entryStatus(entry);
+    if (sourceKey === "commit" && !status) commitsWithoutStatus++;
     const key =
       status === "done"
         ? "Done"
@@ -128,7 +130,11 @@ export function journalSummary(entries) {
     source.minutes += minutes;
     if (!hasDuration) source.withoutDuration++;
   }
+  const commits = sources.get("commit");
   return {
+    commits: commits.count,
+    commitsWithoutStatus,
+    commitsWithDuration: commits.count - commits.withoutDuration,
     totalMinutes,
     activeDays: days.size,
     entryCount: entries.length,
@@ -336,6 +342,7 @@ export function exportEntries(entries, options = {}) {
     const status = entryStatus(entry);
     const author = Array.isArray(entry.author) ? entry.author : [entry.author];
     const source = entrySource(entry);
+    if (options.durationOnly && !hasDeclaredDuration(entry)) return false;
     if (options.completeness) {
       const timed = hasDeclaredDuration(entry);
       const filter = options.completeness;

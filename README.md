@@ -573,6 +573,9 @@ dans les réglages du journal.
 - **Filtres et colonnes** — combiner auteur, statut et source, puis choisir les
   colonnes à conserver. Le formulaire affiche le nombre d’entrées correspondant
   aux filtres.
+- **Durée renseignée** — cocher « Inclure uniquement les entrées avec une durée
+  renseignée » pour exclure les durées inconnues du PDF, du CSV et du Markdown
+  de bureau. Un zéro déclaré reste inclus. Les autres filtres restent actifs.
 - **Statistiques** — ajouter le nombre d’entrées, le nombre de jours actifs, la
   durée totale, la couverture des durées et les répartitions par période, type,
   source et statut. Ces valeurs portent sur la
@@ -587,6 +590,11 @@ dans les réglages du journal.
   Les flèches changent de page et les boutons − et + ajustent le zoom de
   l’aperçu sans modifier le fichier. Les changements de réglages actualisent
   les pages automatiquement.
+
+Les statistiques du bureau et des exports indiquent aussi la part des commits
+avec une durée déclarée parmi les commits retenus, après corrections et exclusions.
+Les entrées manuelles et commentaires GitHub restent dans les totaux généraux
+et ne participent pas à ce pourcentage. Aucune durée n’est estimée.
 
 Le modèle **Standard** résume la sélection puis regroupe les tâches par
 journée UTC. **Professionnel** met en avant les chiffres clés et réserve une
