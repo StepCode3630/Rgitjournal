@@ -1,7 +1,7 @@
 use crate::{journal::authors, parse_metadata, project::Result, re};
 use reqwest::blocking::Client;
 use serde_json::{json, Value};
-use std::{collections::HashMap, process::Command, time::Duration};
+use std::{collections::HashMap, time::Duration};
 
 pub fn resolve_token(preference: &str) -> String {
     if !preference.is_empty() {
@@ -14,7 +14,7 @@ pub fn resolve_token(preference: &str) -> String {
             }
         }
     }
-    Command::new("gh")
+    crate::background_command("gh")
         .args(["auth", "token"])
         .output()
         .ok()

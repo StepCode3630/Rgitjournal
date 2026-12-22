@@ -1,10 +1,25 @@
 //! Moteur de domaine partagé par la future application Tauri.
 use regex::Regex;
-use std::sync::LazyLock;
+use std::{process::Command, sync::LazyLock};
 pub mod github;
 pub mod journal;
 pub mod project;
 pub mod tags;
+
+fn background_command(program: &str) -> Command {
+    #[cfg(not(windows))]
+    {
+        Command::new(program)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let mut command = Command::new(program);
+        command.creation_flags(CREATE_NO_WINDOW);
+        command
+    }
+}
 
 fn re(pattern: &'static str) -> Regex {
     // JavaScript \s includes BOM and excludes NEL; keep the source parser's grammar.

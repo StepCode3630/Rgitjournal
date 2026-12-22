@@ -3,7 +3,6 @@ use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
-    process::Command,
 };
 
 pub fn authors(v: &Value) -> Vec<String> {
@@ -22,7 +21,7 @@ pub fn authors(v: &Value) -> Vec<String> {
 }
 
 pub fn git(repo: &Path, args: &[String]) -> Result<String> {
-    let out = Command::new("git")
+    let out = crate::background_command("git")
         .arg("-C")
         .arg(repo)
         .args(args)
@@ -422,7 +421,8 @@ mod tests {
             )
             .unwrap()
         };
-        assert!(collect_local(dir.path(), &json!({})).is_err());
+        let error = collect_local(dir.path(), &json!({})).unwrap_err();
+        assert!(!error.strip_prefix("Erreur Git : ").unwrap().is_empty());
         run_git(&["init", "-q", "-b", "travail/notes"]);
         let data = collect_local(dir.path(), &json!({})).unwrap();
         assert_eq!(data["entries"], json!([]));
