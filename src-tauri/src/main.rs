@@ -294,8 +294,12 @@ async fn export_file(
         } else {
             format.to_uppercase()
         };
-        let mut dialog =
-            rfd::FileDialog::new().set_title(format!("Exporter le journal en {label}"));
+        let subject = if table["statisticsOnly"] == true {
+            "les statistiques"
+        } else {
+            "le journal"
+        };
+        let mut dialog = rfd::FileDialog::new().set_title(format!("Exporter {subject} en {label}"));
         let project_path = project_path.as_deref();
         let stem = project_path
             .and_then(|path| path.file_stem())

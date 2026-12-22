@@ -39,13 +39,13 @@ export function minutesLabel(value) {
   return `${value < 0 ? "−" : ""}${Math.floor(minutes / 60)}h ${Math.round((minutes % 60) * 100) / 100}min`;
 }
 
-function entryStatus(entry) {
+export function entryStatus(entry) {
   return String(entry.status ?? "")
     .trim()
     .toLowerCase();
 }
 
-function entrySource(entry) {
+export function entrySource(entry) {
   return entry.commentId || ["issue", "pr"].includes(entry.source)
     ? "github"
     : entry.source;
@@ -98,6 +98,8 @@ export function journalSummary(entries) {
   let totalMinutes = 0;
   let withDuration = 0;
   let commitsWithoutStatus = 0;
+  let completeCommits = 0;
+  const timedDays = new Set();
   for (const entry of entries) {
     const sourceKey = entrySource(entry);
     const duration = Number(entry.duration);
@@ -108,10 +110,12 @@ export function journalSummary(entries) {
     const date = new Date(entry.date);
     if (Number.isFinite(date.getTime())) {
       const day = date.toISOString().slice(0, 10);
+      if (hasDuration) timedDays.add(day);
       days.set(day, (days.get(day) ?? 0) + minutes);
     }
     const status = entryStatus(entry);
     if (sourceKey === "commit" && !status) commitsWithoutStatus++;
+    if (sourceKey === "commit" && status && hasDuration) completeCommits++;
     const key =
       status === "done"
         ? "Done"
@@ -134,6 +138,8 @@ export function journalSummary(entries) {
   return {
     commits: commits.count,
     commitsWithoutStatus,
+    completeCommits,
+    timedDays: timedDays.size,
     commitsWithDuration: commits.count - commits.withoutDuration,
     totalMinutes,
     activeDays: days.size,
@@ -277,9 +283,11 @@ export function exportPeriod({ period, start, end, reference }) {
     first.setUTCDate(first.getUTCDate() - ((first.getUTCDay() + 6) % 7));
     last.setTime(first.getTime());
     last.setUTCDate(last.getUTCDate() + 6);
-  } else if (period === "month") {
-    first.setUTCDate(1);
-    last.setUTCMonth(last.getUTCMonth() + 1, 0);
+  } else if (["month", "quarter", "year"].includes(period)) {
+    const months = { month: 1, quarter: 3, year: 12 }[period];
+    const month = first.getUTCMonth();
+    first.setUTCMonth(month - month % months, 1);
+    last.setUTCMonth(first.getUTCMonth() + months, 0);
   } else {
     throw new Error("Période d’export inconnue.");
   }
@@ -295,14 +303,68 @@ function shiftDay(day, offset) {
   return date.toISOString().slice(0, 10);
 }
 
+export function adjacentPeriod(period, range, direction) {
+  const reference = shiftDay(direction < 0 ? range.start : range.end, direction);
+  if (period !== "range") return exportPeriod({ period, reference });
+  const span = (utcDay(range.end) - utcDay(range.start)) / 86400000;
+  return direction < 0
+    ? { start: shiftDay(reference, -span), end: reference }
+    : { start: reference, end: shiftDay(reference, span) };
+}
+
 export function statisticsPeriod(options, today) {
-  const range = exportPeriod({ ...options, reference: today });
-  if (options.period !== "week") return { range };
-  return {
-    range,
-    previous: { start: shiftDay(range.start, -7), end: shiftDay(today, -7) },
-    elapsed: { start: range.start, end: today },
-  };
+  const range = exportPeriod({ reference: today, ...options });
+  if (!range.start || range.start > today) return { range };
+  const previous = adjacentPeriod(options.period, range, -1);
+  const elapsed = { ...range, end: range.end < today ? range.end : today };
+  const span = Math.min(utcDay(elapsed.end) - utcDay(elapsed.start),
+    utcDay(previous.end) - utcDay(previous.start)) / 86400000;
+  elapsed.end = shiftDay(elapsed.start, span);
+  previous.end = shiftDay(previous.start, span);
+  return { range, previous, elapsed };
+}
+
+export function activitySeries(entries, range, alignTo) {
+  const days = new Map();
+  for (const entry of entries) {
+    const day = new Date(entry.date).toISOString().slice(0, 10);
+    if (day < range.start || day > range.end) continue;
+    if (!days.has(day)) days.set(day, []);
+    days.get(day).push(entry);
+  }
+  const dates = [...days.keys()].sort();
+  const start = range.start ?? dates[0];
+  const end = range.end ?? dates.at(-1);
+  if (!start) return [];
+  const span = (utcDay(end) - utcDay(start)) / 86400000;
+  const interval = Array.isArray(alignTo) ? alignTo[0].interval
+    : alignTo ?? (span < 31 ? "day" : span < 126 ? "week" : span < 731 ? "month" : "year");
+  const points = [];
+  let cumulative = null;
+  let index = 0;
+  for (let day = start; day <= end;) {
+    // Aligner les intervalles par jour écoulé, même si le lundi change de position.
+    const match = Array.isArray(alignTo) && alignTo[points.length];
+    const boundary = match ? shiftDay(day, (utcDay(match.end) - utcDay(match.start)) / 86400000)
+      : interval === "day" ? day : exportPeriod({ period: interval, reference: day }).end;
+    const last = boundary < end ? boundary : end;
+    const items = [];
+    while (index < dates.length && dates[index] <= last) {
+      const date = dates[index++];
+      for (const entry of days.get(date)) items.push(entry);
+    }
+    let minutes = null;
+    let commits = 0;
+    for (const entry of items) {
+      if (entrySource(entry) === "commit") commits++;
+      if (hasDeclaredDuration(entry)) minutes = (minutes ?? 0) + Number(entry.duration);
+    }
+    if (minutes !== null) cumulative = (cumulative ?? 0) + minutes;
+    points.push({ start: day, end: last, items, minutes, commits, count: items.length, cumulative, interval });
+    if (last === end) break;
+    day = shiftDay(last, 1);
+  }
+  return points;
 }
 
 export function durationTimeline(days, { start, end } = {}, byWeek = false) {
@@ -337,11 +399,22 @@ export function durationTimeline(days, { start, end } = {}, byWeek = false) {
 
 export function exportEntries(entries, options = {}) {
   const { start, end } = exportPeriod(options);
+  const min = options.minMinutes || options.minMinutes === 0 ? Number(options.minMinutes) : -Infinity;
+  const max = options.maxMinutes || options.maxMinutes === 0 ? Number(options.maxMinutes) : Infinity;
+  if (!(min <= max)) throw new Error("Vérifiez les bornes de durée.");
   return entries.filter((entry) => {
-    const day = new Date(entry.date).toISOString().slice(0, 10);
+    if (start) {
+      const day = new Date(entry.date).toISOString().slice(0, 10);
+      if (day < start || day > end) return false;
+    }
     const status = entryStatus(entry);
     const author = Array.isArray(entry.author) ? entry.author : [entry.author];
     const source = entrySource(entry);
+    if (options.branch && entry.branch !== options.branch) return false;
+    if (options.prefix && (taskPrefix(entry.name) || "@none") !== options.prefix) return false;
+    if (min !== -Infinity || max !== Infinity) {
+      if (!hasDeclaredDuration(entry) || entry.duration < min || entry.duration > max) return false;
+    }
     if (options.durationOnly && !hasDeclaredDuration(entry)) return false;
     if (options.completeness) {
       const timed = hasDeclaredDuration(entry);
@@ -353,7 +426,6 @@ export function exportEntries(entries, options = {}) {
       if (filter === "complete" && !(timed && status)) return false;
     }
     return (
-      (!start || (day >= start && day <= end)) &&
       (!options.author || author.includes(options.author)) &&
       (!options.source || source === options.source) &&
       (!options.journalTag ||
@@ -363,7 +435,7 @@ export function exportEntries(entries, options = {}) {
       (!options.status ||
         (options.status === "other"
           ? !["done", "wip"].includes(status)
-          : status === options.status))
+          : status === String(options.status).replace(/^=/, "")))
     );
   });
 }
@@ -462,4 +534,30 @@ export function journalMatcher(query) {
     }
     return ranges;
   };
+}
+
+export function medianMinutes(entries) {
+  const values = entries.filter(hasDeclaredDuration).map(e => Number(e.duration)).sort((a, b) => a - b);
+  if (!values.length) return null;
+  const middle = Math.floor(values.length / 2);
+  return values.length % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2;
+}
+
+export function authorGroup(entry) {
+  return [...new Set([entry.author].flat().filter(Boolean))].sort().join(" + ") || "Sans auteur";
+}
+
+export function breakdown(entries, key, labels = []) {
+  const groups = new Map(labels.map(label => [label, []]));
+  for (const entry of entries) {
+    const label = key(entry);
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(entry);
+  }
+  return [...groups].map(([label, items]) => {
+    let minutes = null;
+    for (const item of items)
+      if (hasDeclaredDuration(item)) minutes = (minutes ?? 0) + Number(item.duration);
+    return { label, items, minutes, count: items.length };
+  });
 }

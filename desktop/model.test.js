@@ -13,6 +13,7 @@ import {
   journalSummary,
   journalMatcher,
   statisticsPeriod,
+  adjacentPeriod, activitySeries, medianMinutes, authorGroup, breakdown,
   durationTimeline,
   minutesLabel,
   markdown,
@@ -380,4 +381,61 @@ test("Git coverage excludes manual entries and distinguishes zero from missing",
   assert.equal(summary.commitsWithoutStatus, 1);
   assert.equal(summary.totalMinutes, 15);
   assert.deepEqual(exportEntries(entries, { durationOnly: true }), [entries[0], entries[2]]);
+});
+
+test("statistics navigate across UTC years and compare equal lengths", () => {
+  const quarter = statisticsPeriod({ period: "quarter" }, "2024-03-31");
+  assert.deepEqual(quarter.range, { start: "2024-01-01", end: "2024-03-31" });
+  assert.deepEqual(quarter.previous, { start: "2023-10-01", end: "2023-12-30" });
+  const march = statisticsPeriod({ period: "month", reference: "2024-03-31" }, "2025-01-01");
+  assert.equal(march.elapsed.end, "2024-03-29");
+  assert.equal(march.previous.end, "2024-02-29");
+  assert.equal(adjacentPeriod("month", march.range, 1).start, "2024-04-01");
+  const custom = statisticsPeriod({ period: "range", start: "2025-01-01", end: "2025-01-08" }, "2025-01-03");
+  assert.deepEqual(custom.previous, { start: "2024-12-24", end: "2024-12-26" });
+  assert.equal(statisticsPeriod({ period: "year" }, "2024-12-31").elapsed.end, "2024-12-30");
+  assert.deepEqual(statisticsPeriod({ period: "all" }, "2024-01-01"), { range: {} });
+});
+
+test("activity distinguishes zero, missing duration and inactivity, including leap day", () => {
+  const entries = [
+    { date: "2024-02-27", source: "commit", duration: 0, status: "custom" },
+    { date: "2024-02-28", source: "commit", duration: null },
+    { date: "2024-03-01", source: "manual", duration: 9 },
+  ];
+  const points = activitySeries(entries, {});
+  assert.deepEqual(points.map(p => [p.count, p.commits, p.minutes, p.cumulative]),
+    [[1,1,0,0], [1,1,null,0], [0,0,null,0], [1,0,9,9]]);
+  const year = exportPeriod({ period: "year", reference: "2024-01-01" });
+  assert.equal(activitySeries(entries, year, "day").length, 366);
+  assert.equal(activitySeries(entries, year).length, 12);
+  assert.equal(activitySeries(entries, { start: "2020-01-01", end: "2024-12-31" }).length, 5);
+  assert.equal(medianMinutes(entries), 4.5);
+  assert.equal(medianMinutes([]), null);
+  assert.equal(journalSummary(entries).timedDays, 2);
+  assert.equal(journalSummary(entries).completeCommits, 1);
+});
+
+test("statistics combine author, reference, type and inclusive duration filters", () => {
+  const base = { date: "2024-01-01", branch: "main", author: ["B", "A"], name: "fix(ui): bug" };
+  const entries = [{ ...base, duration: 0 }, { ...base, author: ["A", "B"] },
+    { ...base, duration: 30, branch: "dev" }, { ...base, name: "other", duration: 1 }];
+  assert.deepEqual(exportEntries(entries, { author: "B", prefix: "fix", branch: "main", minMinutes: "0", maxMinutes: "0" }), [entries[0]]);
+  assert.deepEqual(exportEntries(entries, { prefix: "@none" }), [entries[3]]);
+  assert.throws(() => exportEntries(entries, { minMinutes: 2, maxMinutes: 1 }));
+  const groups = breakdown(entries, authorGroup);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].minutes, 31);
+  assert.equal(groups[0].count, 4);
+});
+
+test("comparison buckets align by elapsed day across different calendar weeks", () => {
+  const { range, previous } = statisticsPeriod({ period: "quarter" }, "2026-03-31");
+  const points = activitySeries([], range);
+  const prior = activitySeries([], previous, points);
+  assert.equal(prior.length, points.length);
+  assert.deepEqual(prior.map(p => Date.parse(p.end) - Date.parse(p.start)),
+    points.map(p => Date.parse(p.end) - Date.parse(p.start)));
+  assert.equal(prior[0].cumulative, null);
+  assert.equal(prior.at(-1).end, previous.end);
 });

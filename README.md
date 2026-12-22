@@ -244,7 +244,10 @@ donne `Équipe.v2.pdf`, `Équipe.v2.md` ou `Équipe.v2.csv`. Vous pouvez le modi
 avant l’enregistrement.
 
 Le bouton **Trier et filtrer**, à côté de la loupe, permet de combiner période
-UTC, auteur, statut, source et tag si les tags sont activés. Le filtre **Complétude** repère les entrées sans durée, sans statut, sans
+UTC, auteur, branche, statut, source, type de tâche, durée minimale ou maximale
+et tag si les tags sont activés. Les bornes de durée sont inclusives et
+écartent les entrées sans durée. Le filtre **Complétude** repère les entrées
+sans durée, sans statut, sans
 les deux ou avec au moins une valeur manquante. Il permet aussi de ne garder
 que les entrées complètes et figure dans les filtres des exports. Une durée
 explicitement déclarée à zéro et un statut personnalisé comptent comme renseignés.
@@ -252,7 +255,8 @@ Le tri par date conserve les journées et leurs sous-totaux. Les tris par tâche
 classent les entrées de toutes les journées ensemble. Les durées non renseignées
 restent en fin de liste. **Réinitialiser** rétablit le journal chronologique.
 La recherche, le total affiché et l’impression suivent la vue. Les statistiques
-et les exports conservent leurs propres réglages. Ces choix de vue restent
+reprennent les filtres du journal à l’ouverture. Les exports du menu Fichier
+conservent leurs propres réglages. Ces choix de vue restent
 temporaires et ne sont pas enregistrés dans le projet.
 
 La loupe ou **Édition → Rechercher dans le journal** ouvre la recherche
@@ -539,17 +543,41 @@ La vérification utilise les références que Git connaît localement, sans requ
 vers l’hébergeur. Si `repoUrl` est renseigné, le remote suivi doit correspondre
 à cette adresse.
 
-**Statistiques** permet de consulter la semaine en cours, le mois, un intervalle
-de dates ou tout le journal. Les périodes suivent le calendrier UTC. Le mode
-hebdomadaire compare les mêmes jours écoulés de la semaine précédente.
-L’évolution regroupe les durées par jour ou par semaine selon la période.
+**Statistiques** occupe toute la fenêtre. Sans filtre actif, la page ouvre
+la semaine en cours. Sélectionner une semaine, un mois, un trimestre, une année,
+une période personnalisée ou tout le journal. Les flèches déplacent la période.
+Les filtres sont modifiables indépendamment du tableau. **Retour au journal**
+ou **Échap** rétablit la vue initiale. Les boutons **À traiter** ouvrent le
+journal filtré sur les WIP, les champs manquants ou les entrées sans tag.
 
-La vue réunit la durée déclarée, les jours actifs, la couverture des durées et
-les répartitions par statut, préfixe de tâche et source. Cliquer sur un préfixe
-affiche ses entrées. La liste **WIP à revoir** présente les entrées de la plus
-ancienne à la plus récente. Chaque entrée renvoie à sa ligne du journal.
-Le détail de collecte du projet indique notamment les commits écartés faute
-de durée après le filtrage d’auteur et de date et l’exclusion des bots.
+Les six indicateurs portent sur toute la sélection. Sous chaque valeur, la
+comparaison retient le même nombre de jours écoulés depuis le début des deux
+périodes UTC, dans la limite de la plus courte. Elle est absente pour tout
+le journal et les périodes futures. Un jour actif contient au moins une entrée.
+La moyenne exclut les journées sans durée connue. La médiane utilise les durées
+des entrées renseignées, zéro inclus. Un commit complet a une durée et un statut.
+Un tiret signale une valeur indisponible.
+
+- L’histogramme présente la durée, son cumul, les entrées ou les commits Git.
+  Le regroupement passe du jour à la semaine, au mois puis à l’année.
+- La carte annuelle conserve les filtres hors dates et encadre la période choisie.
+  Utiliser les flèches du clavier pour changer de jour ou de semaine, puis Entrée
+  pour consulter les éléments de la journée.
+- L’anneau distingue les statuts personnalisés et les entrées sans statut.
+  Les répartitions par tâche, tag, auteur, jour, branche et heure permettent de
+  basculer entre durées et nombres d’entrées. Les coauteurs sont groupés pour
+  compter chaque entrée une seule fois. La branche indique la référence donnée
+  par Git, qui peut être une des nombreuses références contenant le commit.
+  L’heure correspond à la date d’auteur en UTC. Git ne fournit pas l’heure du push.
+- Sélectionner une barre, un statut ou une source pour consulter ses entrées.
+  **WIP à revoir** indique les jours depuis la date de chaque entrée, de la plus
+  ancienne à la plus récente. Le détail de collecte concerne le projet entier.
+
+**Exporter les statistiques en PDF** produit un rapport indépendant avec les
+indicateurs, les comparaisons disponibles, les filtres et les répartitions en
+barres pour la sélection. La carte annuelle reste dans l’application. Comme les
+autres exports, le rapport propose le nom du fichier projet avec l’extension
+`.pdf`. Choisir un nom distinct pour conserver aussi le PDF du journal.
 
 ### Exporter
 

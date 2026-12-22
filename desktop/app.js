@@ -1,3 +1,5 @@
+import { node, timelineLabel } from "./ui.js";
+import { showStatistics } from "./statistics.js";
 import {
   groupEntries,
   formatCell,
@@ -15,7 +17,7 @@ import {
   journalSummary,
   journalMatcher,
   hasDeclaredDuration,
-  statisticsPeriod,
+  entryStatus,
   durationTimeline,
   minutesLabel,
 } from "./model.js";
@@ -29,12 +31,6 @@ let project = null,
   stats = {},
   busy = false;
 const journalRows = new Map();
-const node = (tag, text, attributes = {}) => {
-  const el = document.createElement(tag);
-  if (text !== undefined) el.textContent = text;
-  for (const [k, v] of Object.entries(attributes)) el.setAttribute(k, v);
-  return el;
-};
 function status(message, error = false) {
   $("status").textContent = message;
   $("status").title = message;
@@ -55,11 +51,10 @@ function dialog(
   title,
   fields,
   submit,
-  { label = "Enregistrer", focusTitle = false, wide = false, context } = {},
+  { label = "Enregistrer", focusTitle = false, context } = {},
 ) {
   const modal = $("modal");
   const heading = $("dialog-title");
-  modal.classList.toggle("stats-dialog", wide);
   heading.textContent = title;
   heading.toggleAttribute("autofocus", focusTitle);
   $("fields").oninput = null;
@@ -406,51 +401,6 @@ function localCommitButton() {
   return button;
 }
 
-function barChart(title, caption, items, format) {
-  const figure = node("figure", undefined, {
-    class: "stat-chart",
-    "aria-label": title,
-  });
-  figure.append(
-    node("figcaption", title),
-    node("p", caption, { class: "chart-caption" }),
-  );
-  const max = Math.max(1, ...items.map((item) => Math.abs(item.value)));
-  const signed = items.some((item) => item.value < 0);
-  const list = node("ul", undefined, { class: "chart-bars" });
-  for (const item of items) {
-    const row = node("li");
-    const track = node("span", undefined, {
-      class: `chart-track${signed ? " signed" : ""}`,
-      "aria-hidden": "true",
-    });
-    const bar = node("span", undefined, {
-      class: `chart-bar${item.value < 0 ? " negative" : ""}`,
-    });
-    bar.style.width = `${(Math.abs(item.value) / max) * (signed ? 50 : 100)}%`;
-    track.append(bar);
-    const value = format(item.value);
-    const content = item.activate
-      ? node("button", undefined, {
-          type: "button",
-          class: "chart-trigger",
-          "aria-label": `${item.label}, ${value}, afficher les entrées`,
-        })
-      : row;
-    if (item.activate) {
-      content.onclick = item.activate;
-      row.append(content);
-    }
-    content.append(
-      node("span", item.label, { class: "chart-label" }),
-      track,
-      node("span", value, { class: "chart-value" }),
-    );
-    list.append(row);
-  }
-  figure.append(list);
-  return figure;
-}
 const markupLabel = "(balises)";
 
 function journalCellContent(entry, column, limit) {
@@ -1020,7 +970,24 @@ const actions = {
     if (project) window.print();
   },
   stats: () => {
-    if (project) showStatistics();
+    if (!project) return;
+    showStatistics({
+      entries, stats, view, tags: tagSettings(), title: project.projectName,
+      filters: selectionFilters(view, true),
+      exportPdf: table => invoke("export_file", { format: "pdf", content: "", table, title: project.projectName }),
+      openEntry(entry) {
+        const row = journalRows.get(entry);
+        if (!row) return entryDetails(entry, journalColumns());
+        if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
+        row.focus({ preventScroll: true });
+        row.scrollIntoView({ block: "center" });
+      },
+      apply(options, label) {
+        view = { ...options, order: view.order, label };
+        $("journal").scrollTop = 0;
+        render();
+      },
+    });
   },
   help: () =>
     dialog(
@@ -1030,44 +997,6 @@ const actions = {
       { focusTitle: true },
     ),
 };
-const statisticsDate = new Intl.DateTimeFormat("fr-CH", {
-  day: "2-digit",
-  month: "2-digit",
-  year: "numeric",
-  timeZone: "UTC",
-});
-
-function timelineLabel(start, end) {
-  const first = statisticsDate.format(new Date(start));
-  return start === end
-    ? first
-    : `${first} au ${statisticsDate.format(new Date(end))}`;
-}
-
-function statisticsEntries(list) {
-  const items = node("ul", undefined, { class: "stat-entry-list" });
-  for (const entry of list) {
-    const date = statisticsDate.format(new Date(entry.date));
-    const button = node(
-      "button",
-      `${date} · ${entry.name || "Entrée sans titre"}`,
-      { type: "button" },
-    );
-    button.onclick = () => {
-      const row = journalRows.get(entry);
-      if (!row) return entryDetails(entry, journalColumns());
-      $("modal").close();
-      if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
-      row.focus({ preventScroll: true });
-      row.scrollIntoView({ block: "center" });
-    };
-    const item = node("li");
-    item.append(button);
-    items.append(item);
-  }
-  return items;
-}
-
 function commitCoverage(summary) {
   const { commits, commitsWithDuration, commitsWithoutStatus } = summary;
   if (!commits) return [];
@@ -1081,185 +1010,6 @@ function commitCoverage(summary) {
     ["Sans statut", commitsWithoutStatus],
     ["Couverture des durées", coverage],
   ];
-}
-
-function showStatistics() {
-  const today = new Date().toISOString().slice(0, 10);
-  const period = node("select", undefined, {
-    "aria-label": "Période des statistiques",
-  });
-  for (const [value, label] of [
-    ["week", "Cette semaine"],
-    ["month", "Ce mois"],
-    ["range", "Période personnalisée"],
-    ["all", "Tout le journal"],
-  ])
-    period.append(node("option", label, { value }));
-  const start = field("Du (UTC)", "stats-start", today, "date");
-  const end = field("Au (UTC)", "stats-end", today, "date");
-  const controls = node("div", undefined, { class: "stats-period" });
-  const periodLabel = node("label", "Période");
-  periodLabel.append(period);
-  controls.append(periodLabel, start, end);
-  const dates = node("p", undefined, { role: "status" });
-  const content = node("div");
-  const list = node("dl");
-  for (const [key, label] of [
-    ["fromUser", "Commits correspondant aux filtres"],
-    ["withMetadata", "Commits avec durée"],
-    ["withoutDuration", "Commits écartés faute de durée"],
-    ["afterExclusions", "Commits après exclusions"],
-    ["manualEntries", "Entrées manuelles"],
-    ["issueComments", "Commentaires GitHub"],
-    ["total", "Total des entrées"],
-  ]) {
-    list.append(node("dt", label), node("dd", String(stats[key] ?? 0)));
-  }
-  const details = node("details", undefined, { class: "collection-details" });
-  details.append(
-    node("summary", "Détail de la collecte du projet"),
-    list,
-    node("p", "Auteurs Git trouvés : " + (stats.gitUsers ?? []).join(", ")),
-  );
-
-  function update() {
-    const mode = period.value;
-    start.hidden = end.hidden = mode !== "range";
-    content.replaceChildren();
-    let selection;
-    try {
-      selection = statisticsPeriod(
-        {
-          period: mode,
-          start: start.querySelector("input").value,
-          end: end.querySelector("input").value,
-        },
-        today,
-      );
-    } catch (error) {
-      dates.textContent = error.message;
-      return;
-    }
-    const { range, previous, elapsed } = selection;
-    dates.textContent = range.start
-      ? `${timelineLabel(range.start, range.end)} · UTC`
-      : "Tout le journal · UTC";
-    const summary = journalSummary(
-      exportEntries(entries, {
-        period: range.start ? "range" : "all",
-        ...range,
-      }),
-    );
-    const cards = node("div", undefined, { class: "stat-cards" });
-    for (const [label, value] of [
-      ["Durée déclarée", minutesLabel(summary.totalMinutes)],
-      ["Jours avec entrées", String(summary.activeDays)],
-      ["Entrées affichées", String(summary.entryCount)],
-      [
-        "Avec une durée renseignée",
-        `${summary.withDuration} sur ${summary.entryCount}`,
-      ],
-    ]) {
-      const card = node("div", undefined, { class: "stat-card" });
-      card.append(node("span", label), node("strong", value));
-      cards.append(card);
-    }
-    content.append(cards);
-    if (summary.commits) {
-      const section = node("section", undefined, { class: "stat-chart" });
-      section.append(node("h3", "Complétude des commits"));
-      const progress = node("progress", undefined, {
-        max: summary.commits, value: summary.commitsWithDuration,
-        "aria-label": "Commits avec une durée renseignée",
-      });
-      section.append(progress, node("p", commitCoverage(summary)
-        .map(([label, value]) => label + " : " + value).join(" · ")));
-      content.append(section);
-    }
-    if (previous) {
-      const minutesFor = (range) =>
-        journalSummary(exportEntries(entries, { period: "range", ...range }))
-          .totalMinutes;
-      const current = minutesFor(elapsed);
-      const before = minutesFor(previous);
-      const delta = current - before;
-      content.append(
-        node(
-          "p",
-          `Mêmes jours écoulés · ${timelineLabel(elapsed.start, elapsed.end)} : ${minutesLabel(current)} · ${timelineLabel(previous.start, previous.end)} : ${minutesLabel(before)} · Écart : ${delta > 0 ? "+" : ""}${minutesLabel(delta)}`,
-          { class: "chart-caption" },
-        ),
-      );
-    }
-    if (!summary.entryCount) {
-      content.append(node("p", "Aucune entrée sur cette période."));
-      return;
-    }
-
-    const charts = node("div", undefined, { class: "stat-charts" });
-    const breakdown = node("section", undefined, { class: "stat-chart" });
-    breakdown.hidden = true;
-    const timeline = durationTimeline(summary.days, range, mode === "month");
-    charts.append(
-      barChart(
-        "Évolution de la durée",
-        "Durées déclarées · regroupement UTC",
-        timeline.map(({ start, end, minutes }) => ({
-          label: timelineLabel(start, end),
-          value: minutes,
-        })),
-        minutesLabel,
-      ),
-      barChart(
-        "Temps par type de tâche",
-        "Sélectionnez un préfixe pour voir ses entrées.",
-        summary.types.map(({ label, minutes, entries: matching }) => ({
-          label,
-          value: minutes,
-          activate: () => {
-            const title = node("h3", `Entrées · ${label}`, { tabindex: "-1" });
-            breakdown.replaceChildren(title, statisticsEntries(matching));
-            breakdown.hidden = false;
-            title.focus();
-          },
-        })),
-        minutesLabel,
-      ),
-      barChart(
-        "Répartition des statuts",
-        "Nombre d’entrées, y compris celles sans durée",
-        summary.statuses.map(({ label, count }) => ({ label, value: count })),
-        String,
-      ),
-    );
-    const sources = node("section", undefined, { class: "stat-chart" });
-    const sourceList = node("ul");
-    for (const { label, count, minutes, withoutDuration } of summary.sources) {
-      sourceList.append(
-        node(
-          "li",
-          `${label} · ${count} entrée(s) · ${minutesLabel(minutes)} · ${withoutDuration} sans durée renseignée`,
-        ),
-      );
-    }
-    sources.append(node("h3", "Répartition par source"), sourceList);
-    charts.append(sources);
-    const pending = node("section", undefined, {
-      class: "stat-chart stats-wip",
-    });
-    pending.append(
-      node("h3", `WIP à revoir (${summary.wip.length})`),
-      summary.wip.length
-        ? statisticsEntries(summary.wip)
-        : node("p", "Aucune entrée WIP sur cette période."),
-    );
-    content.append(charts, breakdown, pending);
-  }
-  controls.oninput = update;
-  dialog("Statistiques", [controls, dates, content, details], null, {
-    wide: true,
-  });
-  update();
 }
 
 function exportColumns() {
@@ -1409,16 +1159,23 @@ function pdfPreview() {
   return { panel, reset, load };
 }
 
-function configureSelection(format) {
-  if (!project)
-    throw new Error("Ouvrez un projet pour configurer ses exports.");
-  const configuredProject = project;
-  const journal = format === "journal";
-  const saved = journal ? view : project.exportOptions ?? {};
-  const columns = exportColumns();
-  const chosen = new Set(
-    selectedColumns(columns, saved.columns).map((column) => column.key),
-  );
+function durationsLabel(values) {
+  return [values.minMinutes && "≥ " + values.minMinutes + " min", values.maxMinutes && "≤ " + values.maxMinutes + " min"].filter(Boolean).join(" · ");
+}
+
+function selectionChoice(saved, label, name, options, fallback) {
+  const wrapper = node("label", label);
+  const select = node("select", undefined, { name });
+  for (const [value, text] of options)
+    select.append(node("option", text, { value }));
+  select.value = saved[name] ?? fallback;
+  if (select.selectedIndex === -1) select.value = fallback;
+  wrapper.append(select);
+  return wrapper;
+}
+
+function selectionFilters(saved, advanced) {
+  const choice = selectionChoice.bind(null, saved);
   const authors = [
     ...new Set(
       entries
@@ -1429,16 +1186,101 @@ function configureSelection(format) {
   if (saved.author && !authors.includes(saved.author))
     authors.push(saved.author);
 
-  function choice(label, name, options, fallback) {
-    const wrapper = node("label", label);
-    const select = node("select", undefined, { name });
-    for (const [value, text] of options)
-      select.append(node("option", text, { value }));
-    select.value = saved[name] ?? fallback;
-    if (select.selectedIndex === -1) select.value = fallback;
-    wrapper.append(select);
-    return wrapper;
+  const tags = tagSettings();
+  const unavailableTag = unavailableTagFilter(saved.journalTag);
+  const tag =
+    tags.enabled || unavailableTag
+      ? choice(
+          "Tags",
+          "journalTag",
+          [
+            ["", "Tous les tags"],
+            ...(tags.enabled
+              ? [
+                  ["@none", "Sans tag"],
+                  ...tags.definitions.map(({ id, name }) => [id, name]),
+                ]
+              : []),
+            ...(unavailableTag
+              ? [[saved.journalTag, "Tag enregistré indisponible"]]
+              : []),
+          ],
+          "",
+        )
+      : null;
+  const fields = [
+    choice(
+      "Auteur",
+      "author",
+      [["", "Tous"], ...authors.map((author) => [author, author])],
+      "",
+    ),
+    choice(
+      "Statut",
+      "status",
+      [
+        ["", "Tous"],
+        ["done", "Done"],
+        ["wip", "WIP"],
+        ["other", "Autre / non renseigné"],
+        ...(advanced ? [...new Set(entries.map(entryStatus))].filter(s => s && !["wip", "done"].includes(s))
+          .map(s => ["="+s, s]) : []),
+      ],
+      "",
+    ),
+    choice(
+      "Source",
+      "source",
+      [
+        ["", "Toutes"],
+        ["commit", "Commits Git"],
+        ["manual", "Entrées manuelles"],
+        ["github", "Commentaires GitHub"],
+      ],
+      "",
+    ),
+    choice(
+      "Complétude",
+      "completeness",
+      [
+        ["", "Toutes les entrées"],
+        ["noDuration", "Durée manquante"],
+        ["noStatus", "Statut manquant"],
+        ["neither", "Durée et statut manquants"],
+        ["incomplete", "Entrées incomplètes"],
+        ["complete", "Entrées complètes"],
+      ],
+      "",
+    ),
+    ...(tag ? [tag] : []),
+  ];
+  if (advanced) {
+    const branches = [...new Set(entries.map(e => e.branch).filter(Boolean))].sort();
+    fields.push(
+      choice("Branche Git", "branch", [["", "Toutes"], ...branches.map(b => [b, b])], ""),
+      choice("Type de tâche", "prefix", [["", "Tous"], ["@none", "Sans préfixe"],
+        ...taskPrefixes.map(p => [p, p])], ""),
+    );
+    for (const [key, label] of [["minMinutes", "Minimum (min)"], ["maxMinutes", "Maximum (min)"]]) {
+      const wrapper = field(label, key, saved[key], "number");
+      wrapper.querySelector("input").step = "any";
+      fields.push(wrapper);
+    }
   }
+  return fields;
+}
+
+function configureSelection(format) {
+  if (!project)
+    throw new Error("Ouvrez un projet pour configurer ses exports.");
+  const configuredProject = project;
+  const journal = format === "journal";
+  const saved = journal ? view : project.exportOptions ?? {};
+  const columns = exportColumns();
+  const chosen = new Set(
+    selectedColumns(columns, saved.columns).map((column) => column.key),
+  );
+  const choice = selectionChoice.bind(null, saved);
   function checkbox(label, name, checked, value = "on") {
     const wrapper = node("label", undefined, { class: "export-checkbox" });
     const input = node("input", undefined, { type: "checkbox", name, value });
@@ -1478,77 +1320,7 @@ function configureSelection(format) {
   );
   const start = field("Du (inclus)", "start", saved.start, "date");
   const end = field("Au (inclus)", "end", saved.end, "date");
-  const tags = tagSettings();
-  const unavailableTag = unavailableTagFilter(saved.journalTag);
-  const tag =
-    tags.enabled || unavailableTag
-      ? choice(
-          "Tags",
-          "journalTag",
-          [
-            ["", "Tous les tags"],
-            ...(tags.enabled
-              ? [
-                  ["@none", "Sans tag"],
-                  ...tags.definitions.map(({ id, name }) => [id, name]),
-                ]
-              : []),
-            ...(unavailableTag
-              ? [[saved.journalTag, "Tag enregistré indisponible"]]
-              : []),
-          ],
-          "",
-        )
-      : null;
-  const filters = section(
-    "Filtres",
-    date,
-    reference,
-    start,
-    end,
-    choice(
-      "Auteur",
-      "author",
-      [["", "Tous"], ...authors.map((author) => [author, author])],
-      "",
-    ),
-    choice(
-      "Statut",
-      "status",
-      [
-        ["", "Tous"],
-        ["done", "Done"],
-        ["wip", "WIP"],
-        ["other", "Autre / non renseigné"],
-      ],
-      "",
-    ),
-    choice(
-      "Source",
-      "source",
-      [
-        ["", "Toutes"],
-        ["commit", "Commits Git"],
-        ["manual", "Entrées manuelles"],
-        ["github", "Commentaires GitHub"],
-      ],
-      "",
-    ),
-    choice(
-      "Complétude",
-      "completeness",
-      [
-        ["", "Toutes les entrées"],
-        ["noDuration", "Durée manquante"],
-        ["noStatus", "Statut manquant"],
-        ["neither", "Durée et statut manquants"],
-        ["incomplete", "Entrées incomplètes"],
-        ["complete", "Entrées complètes"],
-      ],
-      "",
-    ),
-    ...(tag ? [tag] : []),
-  );
+  const filters = section("Filtres", date, reference, start, end, ...selectionFilters(saved, journal));
   const preview = node("p", "", { role: "status", class: "export-preview" });
   function readOptions(form) {
     const {
@@ -1619,11 +1391,12 @@ function configureSelection(format) {
         ? ` · Du ${range.start} au ${range.end} (UTC)`
         : "";
       const parts = [journal ? `${count} / ${entries.length} entrées${dates}` : `${count} entrée(s) à exporter${dates}`];
-      for (const name of ["author", "status", "source", "completeness", "journalTag"]) {
+      for (const name of ["author", "status", "source", "completeness", "journalTag", "branch", "prefix"]) {
         if (!values[name]) continue;
         const selected = $("form").elements.namedItem(name).selectedOptions[0];
         parts.push(selected.textContent);
       }
+      if (values.minMinutes || values.maxMinutes) parts.push(durationsLabel(values));
       preview.textContent = parts.join(" · ");
       if (pdfView && (count || !entries.length)) {
         const options = readOptions(new FormData($("form")));
@@ -1652,10 +1425,11 @@ function configureSelection(format) {
         throw new Error("Choisissez un autre filtre de tag.");
       const labels = [];
       if (range.start) labels.push(timelineLabel(range.start, range.end));
-      for (const name of ["order", "author", "status", "source", "completeness", "journalTag"]) {
+      for (const name of ["order", "author", "status", "source", "completeness", "journalTag", "branch", "prefix"]) {
         if (values[name] && !(name === "order" && values.order === "date"))
           labels.push($("form").elements.namedItem(name).selectedOptions[0].textContent);
       }
+      if (values.minMinutes || values.maxMinutes) labels.push(durationsLabel(values));
       view = { ...values, label: labels.join(" · ") };
       $("journal").scrollTop = 0;
       render();
@@ -2132,7 +1906,7 @@ document.addEventListener("keydown", (event) => {
   }[key];
   if (action) {
     event.preventDefault();
-    if (!$("modal").open) run(actions[action]);
+    if (!document.querySelector("dialog[open]")) run(actions[action]);
   } else if (["+", "=", "-", "0"].includes(key)) {
     event.preventDefault();
     zoom =
@@ -2143,7 +1917,7 @@ document.addEventListener("keydown", (event) => {
   }
 });
 window.__TAURI__.event.listen("menu-action", (event) => {
-  if (actions[event.payload] && !$("modal").open) run(actions[event.payload]);
+  if (actions[event.payload] && !document.querySelector("dialog[open]")) run(actions[event.payload]);
 });
 window.__TAURI__.event.listen("project-error", (event) =>
   status(String(event.payload), true),

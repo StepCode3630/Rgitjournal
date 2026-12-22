@@ -277,7 +277,12 @@ pub fn pdf(title: &str, table: &Value) -> Result<Vec<u8>> {
     let mut y = top;
     let period = label(&table["period"]);
     color(&mut ops, TEAL);
-    fonts.draw(&mut ops, "Journal de travail", LEFT, y - 9., 9.);
+    let heading_label = if table["statisticsOnly"] == true {
+        "Statistiques"
+    } else {
+        "Journal de travail"
+    };
+    fonts.draw(&mut ops, heading_label, LEFT, y - 9., 9.);
     fonts.draw(
         &mut ops,
         period,
@@ -498,7 +503,7 @@ pub fn pdf(title: &str, table: &Value) -> Result<Vec<u8>> {
                     6.,
                     TEAL,
                 );
-                fonts.draw(&mut ops, label(&item[0]), LEFT, y - 11., 9.);
+                let lines = fonts.wrap(label(&item[0]), origin - LEFT - 6., 9.);
                 let text = label(&item[1]);
                 fonts.draw(
                     &mut ops,
@@ -507,6 +512,16 @@ pub fn pdf(title: &str, table: &Value) -> Result<Vec<u8>> {
                     y - 11.,
                     9.,
                 );
+                for (index, line) in lines.iter().enumerate() {
+                    if index > 0 {
+                        y -= 12.;
+                        if y < BOTTOM + 19. {
+                            y = next_page(&mut ops, &mut pages, false);
+                            color(&mut ops, TEAL);
+                        }
+                    }
+                    fonts.draw(&mut ops, line, LEFT, y - 11., 9.);
+                }
                 y -= 19.;
             }
         }
@@ -578,6 +593,25 @@ mod tests {
         assert_eq!(pages(&table), 2);
         table["style"] = "professional".into();
         assert_eq!(pages(&table), 3);
+    }
+
+    #[test]
+    fn statistics_long_branch_wraps_across_pages() {
+        let mut table = serde_json::json!({
+            "headers":["Indicateur", "Sélection"], "rows":[["Entrées","2"]],
+            "statisticsOnly":true, "orientation":"portrait", "missing":0,
+            "charts":[["Branches", [["main", "2", 2]]]]
+        });
+        let pages = |table: &Value| {
+            let bytes = pdf("Projet", table).unwrap();
+            PdfDocument::parse(&bytes, &PdfParseOptions::default(), &mut Vec::new())
+                .unwrap()
+                .pages
+                .len()
+        };
+        assert_eq!(pages(&table), 1);
+        table["charts"][0][1][0][0] = "branche/".repeat(400).into();
+        assert!(pages(&table) > 1);
     }
 
     #[test]
