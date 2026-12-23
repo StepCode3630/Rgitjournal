@@ -5,25 +5,58 @@ on:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
 
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag existant à compiler (vX.Y.Z)
+        required: true
+        type: string
+      platforms:
+        description: Plateformes
+        type: choice
+        required: true
+        default: windows-linux
+        options:
+          - windows-linux
+          - macos
+          - all
+
 permissions:
   contents: read
 
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
 concurrency:
-  group: desktop-release-${{ github.ref }}
+  group: desktop-release-${{ inputs.tag || github.ref_name }}-${{ inputs.platforms || 'all' }}
   cancel-in-progress: false
 
 jobs:
   verify-version:
     if: ${{ !github.event.deleted }}
+    outputs:
+      commit: ${{ steps.version.outputs.commit }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Check release tag and project versions
-        run: python3 scripts/check-release-version.py "$GITHUB_REF_NAME"
+        id: version
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]] || exit 1
+          commit=$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")
+          if [[ "$GITHUB_EVENT_NAME" == push && "$commit" != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag changed after push"
+            exit 1
+          fi
+          git checkout --detach "$commit"
+          python3 scripts/check-release-version.py "$RELEASE_TAG"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
 
   build:
+    if: inputs.platforms != 'macos'
     needs: verify-version
     strategy:
       fail-fast: false
@@ -41,14 +74,11 @@ jobs:
             packages: |
               src-tauri/target/release/bundle/deb/*.deb
               src-tauri/target/release/bundle/rpm/*.rpm
-          - runner: macos-26
-            platform: macos-arm64
-            command: build:mac
-            packages: src-tauri/target/release/bundle/dmg/*.dmg
     runs-on: ${{ matrix.runner }}
-    steps:
+    steps: &build-steps
       - uses: actions/checkout@v5
         with:
+          ref: ${{ needs.verify-version.outputs.commit }}
           persist-credentials: false
       - uses: actions/setup-node@v5
         with:
@@ -94,37 +124,53 @@ jobs:
           compression-level: 0
           overwrite: true
 
+  build-macos:
+    if: inputs.platforms != 'windows-linux'
+    needs: verify-version
+    strategy:
+      matrix:
+        include:
+          - runner: macos-26
+            platform: macos-arm64
+            command: build:mac
+            packages: src-tauri/target/release/bundle/dmg/*.dmg
+    runs-on: ${{ matrix.runner }}
+    steps: *build-steps
+
   publish:
-    needs: build
+    needs: [verify-version, build]
+    concurrency: publish-${{ inputs.tag || github.ref_name }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ needs.verify-version.outputs.commit }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          pattern: desktop-*
+          pattern: 'desktop-*-x64'
           merge-multiple: true
           path: installers
       - uses: actions/download-artifact@v4
         with:
-          pattern: portable-*
+          pattern: 'portable-*-x64'
           merge-multiple: true
           path: portable
       - name: Generate release notes from Git history
         run: |
-          python3 scripts/release-notes.py "$GITHUB_REF_NAME" \
+          [[ "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" == "$(git rev-parse HEAD)" ]]
+          python3 scripts/release-notes.py "$RELEASE_TAG" \
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" > "$RUNNER_TEMP/release-notes.md"
-      - name: Publish the complete release
+      - name: Publish Windows and Linux
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob globstar
           assets=()
-          for extension in exe msi deb rpm dmg; do
+          for extension in exe msi deb rpm; do
             files=(installers/**/*."$extension")
             if (( ${#files[@]} != 1 )) || [[ ! -s "${files[0]}" ]]; then
               echo "::error::Expected exactly one non-empty .$extension installer"
@@ -132,15 +178,65 @@ jobs:
             fi
             assets+=("${files[0]}")
           done
-          for suffix in windows-x64-portable.exe linux-x64-portable.tar.gz macos-arm64-portable.zip; do
-            file="portable/RGitJournal_${GITHUB_REF_NAME#v}_$suffix"
+          for suffix in windows-x64-portable.exe linux-x64-portable.tar.gz; do
+            file="portable/RGitJournal_${RELEASE_TAG#v}_$suffix"
             if [[ ! -s "$file" ]]; then
               echo "::error::Missing or empty portable build: $file"
               exit 1
             fi
             assets+=("$file")
           done
-          gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
+          gh release create "$RELEASE_TAG" "${assets[@]}" \
             --verify-tag \
-            --title "RGitJournal $GITHUB_REF_NAME" \
+            --title "RGitJournal $RELEASE_TAG" \
             --notes-file "$RUNNER_TEMP/release-notes.md"
+
+  publish-macos:
+    needs: [verify-version, build-macos, publish]
+    if: >-
+      !cancelled() && needs.build-macos.result == 'success' &&
+      (needs.publish.result == 'success' || inputs.platforms == 'macos')
+    runs-on: ubuntu-24.04
+    concurrency: publish-${{ inputs.tag || github.ref_name }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-macos-arm64
+          path: installers
+      - uses: actions/download-artifact@v4
+        with:
+          name: portable-macos-arm64
+          path: portable
+      - name: Attach macOS packages to the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILD_COMMIT: ${{ needs.verify-version.outputs.commit }}
+        run: |
+          shopt -s nullglob globstar
+          dmg=(installers/**/*.dmg)
+          portable="portable/RGitJournal_${RELEASE_TAG#v}_macos-arm64-portable.zip"
+          if (( ${#dmg[@]} != 1 )) || [[ ! -s "${dmg[0]}" || ! -s "$portable" ]]; then
+            echo "::error::Missing or invalid macOS packages"
+            exit 1
+          fi
+          current=$(gh api "repos/$GH_REPO/commits/refs%2Ftags%2F$RELEASE_TAG" --jq .sha)
+          if [[ "$current" != "$BUILD_COMMIT" ]]; then
+            echo "::error::Tag changed during macOS build"
+            exit 1
+          fi
+          release=$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG")
+          jq -e '.draft == false' <<< "$release" > /dev/null
+          if jq -e '.immutable' <<< "$release" > /dev/null; then
+            echo "::error::Immutable release. macOS packages are available in the run artifacts."
+            exit 1
+          fi
+          for file in "${dmg[0]}" "$portable"; do
+            if jq -e --arg name "${file##*/}" 'any(.assets[]; .name == $name and .state == "uploaded" and .size > 0)' <<< "$release" > /dev/null; then
+              echo "Already uploaded: $file"
+              continue
+            fi
+            gh release upload "$RELEASE_TAG" "$file"
+          done

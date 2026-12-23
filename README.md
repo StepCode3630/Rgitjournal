@@ -750,8 +750,26 @@ l’essai graphique Fedora et la régénération des icônes.
 
 Les tags stables au format `vX.Y.Z` déclenchent les tests et les compilations
 Windows x64, Linux x64 et macOS Apple Silicon si les versions concordent.
-Le workflow réunit les cinq installateurs et les trois versions portables
-avant de publier la release.
+La publication exige les quatre installateurs Windows et Linux et leurs deux
+versions portables. La compilation macOS démarre en parallèle. Dès que la
+release est publiée et que la compilation macOS a réussi, le workflow ajoute
+le DMG et le ZIP Apple Silicon. Une attente ou un échec macOS peut donc
+laisser le workflow en cours ou en erreur alors que la release est disponible.
+
+Pour reprendre une publication sur un tag existant, ouvrir **Actions → Publish
+desktop installers → Run workflow**, choisir la branche `main`, saisir le tag
+(par exemple `v1.3.0`) et choisir les plateformes.
+
+- `windows-linux` compile et publie les deux plateformes obligatoires.
+- `macos` complète une release déjà publiée en conservant les fichiers présents.
+- `all` lance les trois plateformes comme lors du push du tag.
+
+Le workflow de la branche sélectionnée compile le commit du tag. Avant une
+reprise, annuler toute ancienne exécution susceptible de créer la même release.
+Si les releases sont immuables, GitHub bloque les ajouts après publication.
+Le job macOS le signale et ses fichiers restent disponibles dans les artefacts
+de l’exécution.
+
 Les notes de la release reprennent le message du tag annoté, suivi des commits
 ajoutés depuis le précédent tag stable de la même lignée. Chaque entrée pointe
 vers son commit sur GitHub. La liste inclut les commits effectués directement
